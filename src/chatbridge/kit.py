@@ -35,7 +35,12 @@ class ChatBridge:
                  channel_configs: dict[str, dict],
                  database_url: str, broker_url: str, backend_url: str,
                  media_root: str | Path = "media",
-                 media_retention_days: int = 30) -> None:
+                 media_retention_days: int = 30,
+                 celery_options: dict | None = None) -> None:
+        """celery_options overrides any make_celery knob: max_retries,
+        retry_delay, acks_late, reject_on_worker_lost,
+        prefetch_multiplier, soft_time_limit, time_limit,
+        result_expires, max_tasks_per_child."""
         self.channels = channels
         self._configs = channel_configs
         self.storage = PostgresStorage(database_url)
@@ -45,7 +50,9 @@ class ChatBridge:
                                       media_store=self.media)
         self.celery = make_celery(broker_url, backend_url,
                                   media_root=str(media_root),
-                                  media_retention_days=media_retention_days)
+                                  media_retention_days=media_retention_days,
+                                  database_url=database_url,
+                                  **(celery_options or {}))
 
     def on_message(self, hook: MessageHook) -> MessageHook:
         return self.handler.on_message(hook)
@@ -60,14 +67,15 @@ class ChatBridge:
 
         Returns the Celery AsyncResult."""
         import uuid
+        external_id = f"out-{uuid.uuid4()}"
         self.storage.save_message(Message(
-            channel=customer.channel,
-            external_id=f"out-{uuid.uuid4()}",
+            channel=customer.channel, external_id=external_id,
             customer=customer, direction=Direction.OUTGOING,
             type=MessageType.TEXT, text=text))
         name = customer.channel.value
         return self.celery.chatbridge_send_text.delay(
-            name, self._configs[name], customer_payload(customer), text)
+            name, self._configs[name], customer_payload(customer), text,
+            external_id)
 
     def send_media(self, customer: Customer, file_path: str | Path,
                    caption: str | None = None):
@@ -75,9 +83,9 @@ class ChatBridge:
         import mimetypes
         import uuid
         mime, _ = mimetypes.guess_type(str(file_path))
+        external_id = f"out-{uuid.uuid4()}"
         self.storage.save_message(Message(
-            channel=customer.channel,
-            external_id=f"out-{uuid.uuid4()}",
+            channel=customer.channel, external_id=external_id,
             customer=customer, direction=Direction.OUTGOING,
             type=MessageType.DOCUMENT, text=caption,
             media=Media(type=MessageType.DOCUMENT, mime_type=mime,
@@ -86,7 +94,7 @@ class ChatBridge:
         name = customer.channel.value
         return self.celery.chatbridge_send_media.delay(
             name, self._configs[name], customer_payload(customer),
-            str(file_path), caption)
+            str(file_path), caption, external_id)
 
     def send_voice(self, customer: Customer, file_data: bytes,
                    filename: str, mime_type: str | None = None):
@@ -102,9 +110,9 @@ class ChatBridge:
         outgoing.mkdir(parents=True, exist_ok=True)
         path = outgoing / f"{uuid.uuid4()}-{attachment.filename}"
         path.write_bytes(attachment.content)
+        external_id = f"out-{uuid.uuid4()}"
         self.storage.save_message(Message(
-            channel=customer.channel,
-            external_id=f"out-{uuid.uuid4()}",
+            channel=customer.channel, external_id=external_id,
             customer=customer, direction=Direction.OUTGOING,
             type=MessageType.AUDIO,
             media=Media(type=MessageType.AUDIO,
@@ -114,4 +122,4 @@ class ChatBridge:
         name = customer.channel.value
         return self.celery.chatbridge_send_media.delay(
             name, self._configs[name], customer_payload(customer),
-            str(path), None)
+            str(path), None, external_id)

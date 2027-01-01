@@ -6,7 +6,8 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from sqlalchemy import (DateTime, ForeignKey, Integer, String, Text,
-                        UniqueConstraint, create_engine, select)
+                        UniqueConstraint, create_engine, inspect, select,
+                        text, update)
 from sqlalchemy.orm import (DeclarativeBase, Mapped, mapped_column,
                             relationship, sessionmaker)
 
@@ -46,6 +47,10 @@ class MessageRow(Base):
     media_path: Mapped[str | None] = mapped_column(String(1024))
     media_mime: Mapped[str | None] = mapped_column(String(128))
     media_deleted: Mapped[bool] = mapped_column(default=False)
+    # Outgoing delivery state: pending -> sending -> sent / failed.
+    # The worker claims a row atomically, so a redelivered task
+    # (acks_late) cannot send the same message twice.
+    status: Mapped[str] = mapped_column(String(16), default="pending")
     timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
     customer: Mapped[CustomerRow] = relationship(back_populates="messages")
@@ -59,6 +64,17 @@ class PostgresStorage:
         self._sessions = sessionmaker(bind=self._engine, expire_on_commit=False)
         if create_tables:
             Base.metadata.create_all(self._engine)
+            self._migrate()
+
+    def _migrate(self) -> None:
+        """Add columns introduced after a project's first install."""
+        columns = {c["name"] for c in inspect(self._engine).get_columns(
+            "chatbridge_messages")}
+        if "status" not in columns:
+            with self._engine.begin() as conn:
+                conn.execute(text(
+                    "ALTER TABLE chatbridge_messages ADD COLUMN status "
+                    "VARCHAR(16) DEFAULT 'pending'"))
 
     def message_exists(self, channel: Channel, external_id: str) -> bool:
         with self._sessions() as session:
@@ -105,3 +121,25 @@ class PostgresStorage:
         return session.scalar(select(MessageRow.id).where(
             MessageRow.channel == message.channel.value,
             MessageRow.external_id == message.external_id)) is not None
+
+    def claim_outgoing(self, external_id: str) -> bool:
+        """Atomically move an outgoing message pending/failed -> sending.
+
+        Returns False when another run already claimed or sent it, so a
+        redelivered task must not send again."""
+        with self._sessions() as session:
+            result = session.execute(
+                update(MessageRow)
+                .where(MessageRow.external_id == external_id,
+                       MessageRow.status.in_(("pending", "failed")))
+                .values(status="sending"))
+            session.commit()
+            return result.rowcount == 1
+
+    def set_status(self, external_id: str, status: str) -> None:
+        with self._sessions() as session:
+            session.execute(
+                update(MessageRow)
+                .where(MessageRow.external_id == external_id)
+                .values(status=status))
+            session.commit()

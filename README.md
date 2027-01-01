@@ -90,6 +90,19 @@ kit.send_voice(customer, recording_bytes, "voice.webm", "audio/webm")
 `send_voice` converts browser recordings per channel (WhatsApp gets
 OGG/Opus, Messenger gets MP3) and needs FFmpeg on PATH.
 
+## Celery tuning
+
+Delivery is at-least-once by default (`acks_late`,
+`reject_on_worker_lost`, prefetch 1, soft/hard time limits 120s/180s,
+3 retries every 30s). A redelivered task cannot send twice: the
+outgoing row's `status` (`pending -> sending -> sent/failed`) is
+claimed atomically before sending. Override any knob per project:
+
+```python
+kit = ChatBridge(..., celery_options={"max_retries": 5,
+                                      "prefetch_multiplier": 4})
+```
+
 ## Notes from live testing
 
 - WhatsApp chats may arrive with `@lid` ids; chatbridge resolves them to
