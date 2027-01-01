@@ -6,7 +6,10 @@ with **PostgreSQL** storage and a **Celery** task queue
 (**RabbitMQ** broker, **Redis** backend).
 
 Build a chat feature once; every project after that only supplies its
-channel credentials and its own logic.
+channel credentials and its own logic. Extracted from a live-tested
+omnichannel inbox and verified end to end against real WhatsApp and
+Messenger traffic: incoming and outgoing text, photos, files, and voice
+notes on both channels.
 
 ## Design
 
@@ -15,18 +18,40 @@ channel credentials and its own logic.
   project hook. The core knows nothing about Flask, FastAPI, or SQL.
 - **SOLID, no duplication.** Adding a channel means implementing
   `ChannelAdapter`; the handler, storage, and tasks never change.
-- **Dependency injection.** Storage, media store, and queue are supplied
-  from outside; bundled defaults (PostgreSQL + local media) can be
-  replaced without touching the package.
-- **Queued sending.** Outgoing messages go through Celery with retries.
-  Media files are stored locally and cleaned up periodically by
-  Celery Beat (default retention: 30 days).
+- **Bundled storage, replaceable.** Customers and messages live in
+  `chatbridge_customers` / `chatbridge_messages` inside the project
+  database, created automatically. Media files are stored locally and
+  cleaned up periodically by Celery Beat (default retention: 30 days).
+- **At-least-once sending.** Outgoing messages are stored first, then
+  queued through Celery with retries. The outgoing row's `status`
+  (`pending -> sending -> sent/failed`) is claimed atomically before
+  sending, so a redelivered task cannot send twice.
+- **Voice notes included.** Browser recordings are converted per
+  channel: WhatsApp gets OGG/Opus, Messenger gets MP3 (FFmpeg on PATH).
+
+```
+src/chatbridge/
+├── core/          # models, interfaces, shared handler pipeline
+├── channels/      # whatsapp.py (WAHA), messenger.py (Meta)
+├── storage/       # postgres.py, local_media.py
+├── tasks/         # celery_tasks.py (send queue + media cleanup)
+├── integrations/  # flask.py, fastapi.py webhook mounts
+├── voice.py       # voice-note conversion
+└── kit.py         # ChatBridge facade
+```
 
 ## Install
 
 ```bash
 pip install "chatbridge[celery,postgres,flask] @ git+https://github.com/AhmedElsalhy/chatbridge"
 # or [fastapi] instead of [flask]
+```
+
+Updating an existing install needs a force reinstall while the version
+stays 0.1.0:
+
+```bash
+pip install --force-reinstall --no-deps "chatbridge @ git+https://github.com/AhmedElsalhy/chatbridge"
 ```
 
 ## Usage
@@ -40,21 +65,21 @@ whatsapp_config = {"base_url": "http://localhost:3000",
 messenger_config = {"page_id": "...", "page_token": "...",
                     "app_secret": "...", "verify_token": "..."}
 
-kit = ChatBridge(
+chatbridge = ChatBridge(
     channels={"whatsapp": WhatsAppWAHA(**whatsapp_config),
               "messenger": MessengerMeta(**messenger_config)},
     channel_configs={"whatsapp": whatsapp_config,
                      "messenger": messenger_config},
-    database_url="postgresql://user:pass@localhost/mydb",
+    database_url="postgresql://user:pass@localhost:5432/app",
     broker_url="amqp://guest:guest@localhost//",
     backend_url="redis://localhost:6379/0",
     media_root="media",
 )
 
-@kit.on_message
+@chatbridge.on_message
 def handle(message):
     # Your project logic: auto-reply, classification, CRM sync...
-    kit.send_text(message.customer, "تمام، وصلت رسالتك")
+    chatbridge.send_text(message.customer, "تمام، وصلت رسالتك")
 ```
 
 Mount the webhooks (one line each):
@@ -62,18 +87,18 @@ Mount the webhooks (one line each):
 ```python
 # Flask
 from chatbridge.integrations.flask import chatbridge_blueprint
-app.register_blueprint(chatbridge_blueprint(kit), url_prefix="/webhooks")
+app.register_blueprint(chatbridge_blueprint(chatbridge), url_prefix="/webhooks")
 
 # FastAPI
 from chatbridge.integrations.fastapi import chatbridge_router
-app.include_router(chatbridge_router(kit), prefix="/webhooks")
+app.include_router(chatbridge_router(chatbridge), prefix="/webhooks")
 ```
 
 Run the worker and scheduler:
 
 ```bash
-celery -A your_module:kit.celery worker
-celery -A your_module:kit.celery beat
+celery -A your_module:celery_app worker
+celery -A your_module:celery_app beat
 ```
 
 Point WAHA's webhook at `/webhooks/whatsapp` (event: `message.any`) and
@@ -82,32 +107,36 @@ Meta's at `/webhooks/messenger`.
 Sending:
 
 ```python
-kit.send_text(customer, "hello")
-kit.send_media(customer, "path/to/file.pdf", caption="...")
-kit.send_voice(customer, recording_bytes, "voice.webm", "audio/webm")
+chatbridge.send_text(customer, "hello")
+chatbridge.send_media(customer, "path/to/file.pdf", caption="...")
+chatbridge.send_voice(customer, recording_bytes, "voice.webm", "audio/webm")
 ```
-
-`send_voice` converts browser recordings per channel (WhatsApp gets
-OGG/Opus, Messenger gets MP3) and needs FFmpeg on PATH.
 
 ## Celery tuning
 
-Delivery is at-least-once by default (`acks_late`,
-`reject_on_worker_lost`, prefetch 1, soft/hard time limits 120s/180s,
-3 retries every 30s). A redelivered task cannot send twice: the
-outgoing row's `status` (`pending -> sending -> sent/failed`) is
-claimed atomically before sending. Override any knob per project:
+Defaults follow production guidance: `acks_late` and
+`reject_on_worker_lost` on, prefetch 1, soft/hard time limits
+120s/180s, 3 retries every 30s, results kept 24h, worker children
+recycled every 1000 tasks. Override any knob per project:
 
 ```python
-kit = ChatBridge(..., celery_options={"max_retries": 5,
-                                      "prefetch_multiplier": 4})
+chatbridge = ChatBridge(..., celery_options={"max_retries": 5,
+                                             "prefetch_multiplier": 4})
 ```
+
+Available options: `max_retries`, `retry_delay`, `acks_late`,
+`reject_on_worker_lost`, `prefetch_multiplier`, `soft_time_limit`,
+`time_limit`, `result_expires`, `max_tasks_per_child`.
 
 ## Notes from live testing
 
 - WhatsApp chats may arrive with `@lid` ids; chatbridge resolves them to
   phone numbers via WAHA's LIDs API when the number is known to the
   account, and backfills name/phone on the customer row when learned.
+- WhatsApp sender names arrive in `notifyName` or `pushName`; both are
+  read, incoming messages only.
+- WAHA signs webhooks with HMAC-SHA512 in the `X-Webhook-Hmac` header;
+  the raw body is read before JSON parsing so signatures verify.
 - Messenger profile names are gated behind Advanced Access for ordinary
   customers; chatbridge falls back to the conversation participant name.
 - Meta tokens travel in the `Authorization` header, never in URLs.
@@ -117,6 +146,9 @@ kit = ChatBridge(..., celery_options={"max_retries": 5,
 ```bash
 python -m pytest tests/
 ```
+
+24 tests cover the handler pipeline, both channel adapters, storage,
+voice conversion, and Celery defaults/idempotent claiming.
 
 ## License
 
