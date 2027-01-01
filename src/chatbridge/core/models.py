@@ -60,3 +60,23 @@ class Message:
     media: Media | None = None
     timestamp: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
     raw: dict = field(default_factory=dict, repr=False)
+
+
+@dataclass(frozen=True)
+class Conversation:
+    """One customer thread as an inbox list shows it: the customer,
+    the latest message preview, and when it arrived. There is no
+    separate conversation table; the customer is the conversation."""
+    id: int
+    customer: Customer
+    last_message: str | None = None
+    last_message_at: datetime | None = None
+
+
+@dataclass(frozen=True)
+class StoredMessage:
+    """A message as read back from storage, with its row id and the
+    outgoing delivery status (pending/sending/sent/failed)."""
+    id: int
+    message: Message
+    status: str = "pending"

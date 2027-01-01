@@ -6,12 +6,15 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from sqlalchemy import (DateTime, ForeignKey, Integer, String, Text,
+                        func,
                         UniqueConstraint, create_engine, inspect, select,
                         text, update)
 from sqlalchemy.orm import (DeclarativeBase, Mapped, mapped_column,
                             relationship, sessionmaker)
 
-from ..core.models import Channel, Message
+from ..core.models import (Channel, Conversation, Customer,
+                           Direction, Media, Message, MessageType,
+                           StoredMessage)
 
 
 class Base(DeclarativeBase):
@@ -143,3 +146,66 @@ class PostgresStorage:
                 .where(MessageRow.external_id == external_id)
                 .values(status=status))
             session.commit()
+
+
+    # --- Read API: the queries every inbox needs, so projects never
+    # write raw SQL against the chatbridge_ tables. ---
+
+    @staticmethod
+    def _to_customer(row: CustomerRow) -> Customer:
+        return Customer(channel=Channel(row.channel),
+                        external_id=row.external_id,
+                        name=row.name, phone=row.phone)
+
+    def list_conversations(self) -> list[Conversation]:
+        """Every customer thread, newest activity first."""
+        latest = (select(MessageRow.customer_id,
+                         func.max(MessageRow.timestamp).label("last_at"))
+                  .group_by(MessageRow.customer_id).subquery())
+        with self._sessions() as session:
+            rows = session.execute(
+                select(CustomerRow, latest.c.last_at)
+                .join(latest, latest.c.customer_id == CustomerRow.id)
+                .order_by(latest.c.last_at.desc())).all()
+            conversations = []
+            for customer, last_at in rows:
+                preview = session.scalar(
+                    select(MessageRow.text)
+                    .where(MessageRow.customer_id == customer.id)
+                    .order_by(MessageRow.timestamp.desc(),
+                              MessageRow.id.desc()).limit(1))
+                conversations.append(Conversation(
+                    id=customer.id, customer=self._to_customer(customer),
+                    last_message=preview, last_message_at=last_at))
+            return conversations
+
+    def list_messages(self, conversation_id: int) -> list[StoredMessage]:
+        """One thread's messages, oldest first."""
+        with self._sessions() as session:
+            customer = session.get(CustomerRow, conversation_id)
+            if customer is None:
+                return []
+            rows = session.scalars(
+                select(MessageRow)
+                .where(MessageRow.customer_id == conversation_id)
+                .order_by(MessageRow.timestamp, MessageRow.id)).all()
+            return [StoredMessage(
+                id=row.id, status=row.status,
+                message=Message(
+                    channel=Channel(row.channel),
+                    external_id=row.external_id,
+                    customer=self._to_customer(customer),
+                    direction=Direction(row.direction),
+                    type=MessageType(row.type), text=row.text,
+                    media=Media(type=MessageType(row.type),
+                                mime_type=row.media_mime,
+                                local_path=row.media_path)
+                    if row.media_path else None,
+                    timestamp=row.timestamp))
+                for row in rows]
+
+    def get_customer(self, conversation_id: int) -> Customer | None:
+        """The customer behind a conversation id, or None."""
+        with self._sessions() as session:
+            customer = session.get(CustomerRow, conversation_id)
+            return self._to_customer(customer) if customer else None

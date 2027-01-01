@@ -21,7 +21,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from .core.handler import MessageHandler, MessageHook
-from .core.interfaces import ChannelAdapter
+from .core.interfaces import ChannelAdapter, Storage
 from .core.models import (Customer, Direction, Media, Message,
                           MessageType)
 from .storage.local_media import LocalMediaStore
@@ -33,17 +33,27 @@ from .voice import create_voice_attachment
 class ChatBridge:
     def __init__(self, channels: dict[str, ChannelAdapter],
                  channel_configs: dict[str, dict],
-                 database_url: str, broker_url: str, backend_url: str,
+                 database_url: str | None = None,
+                 broker_url: str = "", backend_url: str = "",
                  media_root: str | Path = "media",
                  media_retention_days: int = 30,
-                 celery_options: dict | None = None) -> None:
-        """celery_options overrides any make_celery knob: max_retries,
-        retry_delay, acks_late, reject_on_worker_lost,
-        prefetch_multiplier, soft_time_limit, time_limit,
-        result_expires, max_tasks_per_child, queue_name."""
+                 celery_options: dict | None = None,
+                 storage: Storage | None = None) -> None:
+        """storage: bring your own database by implementing the
+        Storage protocol; omit it and the bundled PostgreSQL storage
+        is built from database_url. celery_options overrides any
+        make_celery knob: max_retries, retry_delay, acks_late,
+        reject_on_worker_lost, prefetch_multiplier, soft_time_limit,
+        time_limit, result_expires, max_tasks_per_child, queue_name."""
         self.channels = channels
         self._configs = channel_configs
-        self.storage = PostgresStorage(database_url)
+        if storage is None:
+            if not database_url:
+                raise ValueError(
+                    "pass database_url for the bundled storage, "
+                    "or storage= with your own Storage implementation")
+            storage = PostgresStorage(database_url)
+        self.storage = storage
         self.media_root = Path(media_root)
         self.media = LocalMediaStore(media_root)
         self.handler = MessageHandler(channels, self.storage,
@@ -52,7 +62,22 @@ class ChatBridge:
                                   media_root=str(media_root),
                                   media_retention_days=media_retention_days,
                                   database_url=database_url,
+                                  storage=self.storage,
                                   **(celery_options or {}))
+
+    # --- Read API: what an inbox UI needs, no raw SQL in routes. ---
+
+    def list_conversations(self):
+        """Every customer thread, newest activity first."""
+        return self.storage.list_conversations()
+
+    def list_messages(self, conversation_id: int):
+        """One thread's messages, oldest first."""
+        return self.storage.list_messages(conversation_id)
+
+    def get_customer(self, conversation_id: int):
+        """The customer behind a conversation id, or None."""
+        return self.storage.get_customer(conversation_id)
 
     def on_message(self, hook: MessageHook) -> MessageHook:
         return self.handler.on_message(hook)

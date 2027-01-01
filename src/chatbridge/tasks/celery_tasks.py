@@ -48,7 +48,8 @@ def make_celery(broker_url: str, backend_url: str,
                 time_limit: int = 180,
                 result_expires: int = 86400,
                 max_tasks_per_child: int | None = 1000,
-                queue_name: str = "chatbridge") -> Celery:
+                queue_name: str = "chatbridge",
+                storage=None) -> Celery:
     """Create the Celery app with chatbridge tasks registered.
 
     Defaults follow the production guidance in Celery's docs:
@@ -82,8 +83,7 @@ def make_celery(broker_url: str, backend_url: str,
             }
         }
 
-    storage = None
-    if database_url:
+    if storage is None and database_url:
         from ..storage.postgres import PostgresStorage
         storage = PostgresStorage(database_url, create_tables=False)
 

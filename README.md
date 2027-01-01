@@ -114,6 +114,26 @@ chatbridge.send_media(customer, "path/to/file.pdf", caption="...")
 chatbridge.send_voice(customer, recording_bytes, "voice.webm", "audio/webm")
 ```
 
+Reading an inbox (no raw SQL in your routes):
+
+```python
+for conversation in chatbridge.list_conversations():
+    print(conversation.id, conversation.customer.name,
+          conversation.last_message, conversation.last_message_at)
+
+for stored in chatbridge.list_messages(conversation_id):
+    print(stored.message.direction, stored.message.text, stored.status)
+
+customer = chatbridge.get_customer(conversation_id)
+```
+
+Bring your own database: implement the `Storage` protocol
+(`save_message`, `message_exists`, `list_conversations`,
+`list_messages`, `get_customer`, `claim_outgoing`, `set_status`) and
+pass it as `ChatBridge(..., storage=MyStorage())` instead of
+`database_url`. The worker uses the same object for the outgoing
+status claim, so idempotent sending keeps working.
+
 ## Celery tuning
 
 Defaults follow production guidance: `acks_late` and
@@ -149,7 +169,7 @@ Available options: `max_retries`, `retry_delay`, `acks_late`,
 python -m pytest tests/
 ```
 
-25 tests cover the handler pipeline, both channel adapters, storage,
+27 tests cover the handler pipeline, both channel adapters, storage,
 voice conversion, and Celery defaults/idempotent claiming.
 
 ## License

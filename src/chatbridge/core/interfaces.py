@@ -6,7 +6,8 @@ from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
-from .models import Channel, Customer, Message
+from .models import (Channel, Conversation, Customer, Message,
+                     StoredMessage)
 
 
 class ChannelAdapter(ABC):
@@ -42,6 +43,27 @@ class Storage(Protocol):
         """Persist message + customer. False when it is a duplicate."""
 
     def message_exists(self, channel: Channel, external_id: str) -> bool: ...
+
+    def list_conversations(self) -> list[Conversation]:
+        """Every customer thread, newest activity first."""
+        ...
+
+    def list_messages(self, conversation_id: int) -> list[StoredMessage]:
+        """One thread's messages, oldest first."""
+        ...
+
+    def get_customer(self, conversation_id: int) -> Customer | None:
+        """The customer behind a conversation id, or None."""
+        ...
+
+    def claim_outgoing(self, external_id: str) -> bool:
+        """Atomically claim an outgoing message for sending. False
+        when another run already claimed or sent it."""
+        ...
+
+    def set_status(self, external_id: str, status: str) -> None:
+        """Record an outgoing message's delivery status."""
+        ...
 
 
 @runtime_checkable
