@@ -6,7 +6,9 @@ import logging
 from typing import Callable
 
 from .interfaces import ChannelAdapter, Storage
-from .models import Message
+from dataclasses import replace
+
+from .models import Media, Message
 
 log = logging.getLogger(__name__)
 MessageHook = Callable[[Message], None]
@@ -14,9 +16,10 @@ MessageHook = Callable[[Message], None]
 
 class MessageHandler:
     def __init__(self, adapters: dict[str, ChannelAdapter],
-                 storage: Storage) -> None:
+                 storage: Storage, media_store=None) -> None:
         self._adapters = adapters
         self._storage = storage
+        self._media_store = media_store
         self._hooks: list[MessageHook] = []
 
     def on_message(self, hook: MessageHook) -> MessageHook:
@@ -34,9 +37,30 @@ class MessageHandler:
         for message in adapter.parse_webhook(payload):
             if self._storage.message_exists(message.channel, message.external_id):
                 continue
+            message = self._download_media(message)
             if not self._storage.save_message(message):
                 continue
             stored.append(message)
             for hook in self._hooks:
                 hook(message)
         return stored
+
+
+    def _download_media(self, message: Message) -> Message:
+        """Fetch incoming media to local disk so inboxes can serve it
+        after the channel's temporary URL expires."""
+        media = message.media
+        if (self._media_store is None or media is None
+                or not media.url or media.local_path):
+            return message
+        try:
+            import requests
+            resp = requests.get(media.url, timeout=30)
+            resp.raise_for_status()
+            local_path = self._media_store.save(
+                media.filename or "file", resp.content)
+        except Exception:
+            log.exception("Could not download media for %s",
+                          message.external_id)
+            return message
+        return replace(message, media=replace(media, local_path=local_path))

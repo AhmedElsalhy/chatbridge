@@ -22,7 +22,8 @@ from pathlib import Path
 
 from .core.handler import MessageHandler, MessageHook
 from .core.interfaces import ChannelAdapter
-from .core.models import Customer, Direction, Message, MessageType
+from .core.models import (Customer, Direction, Media, Message,
+                          MessageType)
 from .storage.local_media import LocalMediaStore
 from .storage.postgres import PostgresStorage
 from .tasks.celery_tasks import customer_payload, make_celery
@@ -38,7 +39,8 @@ class ChatBridge:
         self._configs = channel_configs
         self.storage = PostgresStorage(database_url)
         self.media = LocalMediaStore(media_root)
-        self.handler = MessageHandler(channels, self.storage)
+        self.handler = MessageHandler(channels, self.storage,
+                                      media_store=self.media)
         self.celery = make_celery(broker_url, backend_url,
                                   media_root=str(media_root),
                                   media_retention_days=media_retention_days)
@@ -67,6 +69,18 @@ class ChatBridge:
 
     def send_media(self, customer: Customer, file_path: str | Path,
                    caption: str | None = None):
+        """Store the outgoing media message, then queue the send."""
+        import mimetypes
+        import uuid
+        mime, _ = mimetypes.guess_type(str(file_path))
+        self.storage.save_message(Message(
+            channel=customer.channel,
+            external_id=f"out-{uuid.uuid4()}",
+            customer=customer, direction=Direction.OUTGOING,
+            type=MessageType.DOCUMENT, text=caption,
+            media=Media(type=MessageType.DOCUMENT, mime_type=mime,
+                        filename=Path(file_path).name,
+                        local_path=str(file_path))))
         name = customer.channel.value
         return self.celery.chatbridge_send_media.delay(
             name, self._configs[name], customer_payload(customer),
