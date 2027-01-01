@@ -47,7 +47,8 @@ def make_celery(broker_url: str, backend_url: str,
                 soft_time_limit: int = 120,
                 time_limit: int = 180,
                 result_expires: int = 86400,
-                max_tasks_per_child: int | None = 1000) -> Celery:
+                max_tasks_per_child: int | None = 1000,
+                queue_name: str = "chatbridge") -> Celery:
     """Create the Celery app with chatbridge tasks registered.
 
     Defaults follow the production guidance in Celery's docs:
@@ -70,6 +71,7 @@ def make_celery(broker_url: str, backend_url: str,
         task_time_limit=time_limit,
         result_expires=result_expires,
         worker_max_tasks_per_child=max_tasks_per_child,
+        task_default_queue=queue_name,
     )
     if media_root:
         app.conf.beat_schedule = {

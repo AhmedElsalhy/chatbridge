@@ -128,7 +128,7 @@ chatbridge = ChatBridge(..., celery_options={"max_retries": 5,
 
 Available options: `max_retries`, `retry_delay`, `acks_late`,
 `reject_on_worker_lost`, `prefetch_multiplier`, `soft_time_limit`,
-`time_limit`, `result_expires`, `max_tasks_per_child`.
+`time_limit`, `result_expires`, `max_tasks_per_child`, `queue_name` (default `chatbridge`).
 
 ## Notes from live testing
 

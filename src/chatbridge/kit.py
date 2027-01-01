@@ -40,7 +40,7 @@ class ChatBridge:
         """celery_options overrides any make_celery knob: max_retries,
         retry_delay, acks_late, reject_on_worker_lost,
         prefetch_multiplier, soft_time_limit, time_limit,
-        result_expires, max_tasks_per_child."""
+        result_expires, max_tasks_per_child, queue_name."""
         self.channels = channels
         self._configs = channel_configs
         self.storage = PostgresStorage(database_url)
