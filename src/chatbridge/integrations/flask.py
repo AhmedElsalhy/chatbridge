@@ -14,8 +14,9 @@ def chatbridge_blueprint(kit) -> Blueprint:
     @bp.post("/whatsapp")
     def whatsapp_webhook():
         signature = request.headers.get("X-Webhook-Hmac")
+        body = request.get_data(cache=True)
         messages = kit.handle_webhook("whatsapp", request.get_json(force=True),
-                                      request.get_data(), signature)
+                                      body, signature)
         return jsonify({"stored": len(messages)})
 
     @bp.get("/messenger")
@@ -31,9 +32,10 @@ def chatbridge_blueprint(kit) -> Blueprint:
     @bp.post("/messenger")
     def messenger_webhook():
         signature = request.headers.get("X-Hub-Signature-256")
+        body = request.get_data(cache=True)
         messages = kit.handle_webhook("messenger",
                                       request.get_json(force=True),
-                                      request.get_data(), signature)
+                                      body, signature)
         return jsonify({"stored": len(messages)})
 
     return bp
