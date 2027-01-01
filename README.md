@@ -79,6 +79,17 @@ celery -A your_module:kit.celery beat
 Point WAHA's webhook at `/webhooks/whatsapp` (event: `message.any`) and
 Meta's at `/webhooks/messenger`.
 
+Sending:
+
+```python
+kit.send_text(customer, "hello")
+kit.send_media(customer, "path/to/file.pdf", caption="...")
+kit.send_voice(customer, recording_bytes, "voice.webm", "audio/webm")
+```
+
+`send_voice` converts browser recordings per channel (WhatsApp gets
+OGG/Opus, Messenger gets MP3) and needs FFmpeg on PATH.
+
 ## Notes from live testing
 
 - WhatsApp chats may arrive with `@lid` ids; chatbridge resolves them to

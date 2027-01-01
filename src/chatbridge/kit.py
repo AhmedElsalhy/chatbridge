@@ -27,6 +27,7 @@ from .core.models import (Customer, Direction, Media, Message,
 from .storage.local_media import LocalMediaStore
 from .storage.postgres import PostgresStorage
 from .tasks.celery_tasks import customer_payload, make_celery
+from .voice import create_voice_attachment
 
 
 class ChatBridge:
@@ -38,6 +39,7 @@ class ChatBridge:
         self.channels = channels
         self._configs = channel_configs
         self.storage = PostgresStorage(database_url)
+        self.media_root = Path(media_root)
         self.media = LocalMediaStore(media_root)
         self.handler = MessageHandler(channels, self.storage,
                                       media_store=self.media)
@@ -85,3 +87,31 @@ class ChatBridge:
         return self.celery.chatbridge_send_media.delay(
             name, self._configs[name], customer_payload(customer),
             str(file_path), caption)
+
+    def send_voice(self, customer: Customer, file_data: bytes,
+                   filename: str, mime_type: str | None = None):
+        """Convert a browser recording for the channel, store it as an
+        outgoing audio message, then queue the send.
+
+        WhatsApp gets OGG/Opus, Messenger gets MP3. Requires FFmpeg.
+        Returns the Celery AsyncResult."""
+        import uuid
+        attachment = create_voice_attachment(
+            file_data, filename, mime_type, customer.channel)
+        outgoing = self.media_root / "outgoing"
+        outgoing.mkdir(parents=True, exist_ok=True)
+        path = outgoing / f"{uuid.uuid4()}-{attachment.filename}"
+        path.write_bytes(attachment.content)
+        self.storage.save_message(Message(
+            channel=customer.channel,
+            external_id=f"out-{uuid.uuid4()}",
+            customer=customer, direction=Direction.OUTGOING,
+            type=MessageType.AUDIO,
+            media=Media(type=MessageType.AUDIO,
+                        mime_type=attachment.mime_type,
+                        filename=attachment.filename,
+                        local_path=str(path))))
+        name = customer.channel.value
+        return self.celery.chatbridge_send_media.delay(
+            name, self._configs[name], customer_payload(customer),
+            str(path), None)
