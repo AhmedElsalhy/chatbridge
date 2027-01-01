@@ -39,3 +39,23 @@ def test_claim_outgoing_once(tmp_path):
     assert storage.claim_outgoing("out-1") is False  # already sent
     storage.set_status("out-1", "failed")
     assert storage.claim_outgoing("out-1") is True   # retry may claim
+
+
+def test_cleanup_removes_incoming_and_outgoing(tmp_path):
+    import os
+    import time
+
+    from chatbridge.storage.local_media import LocalMediaStore
+    store = LocalMediaStore(tmp_path)
+    old_in = tmp_path / "old-in.jpg"
+    old_in.write_bytes(b"x")
+    (tmp_path / "outgoing").mkdir()
+    old_out = tmp_path / "outgoing" / "old-out.pdf"
+    old_out.write_bytes(b"x")
+    new = tmp_path / "new.jpg"
+    new.write_bytes(b"x")
+    past = time.time() - 31 * 86400
+    os.utime(old_in, (past, past))
+    os.utime(old_out, (past, past))
+    assert store.delete_older_than(30) == 2
+    assert new.exists() and not old_in.exists() and not old_out.exists()

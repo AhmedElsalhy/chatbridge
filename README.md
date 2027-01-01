@@ -147,7 +147,7 @@ Available options: `max_retries`, `retry_delay`, `acks_late`,
 python -m pytest tests/
 ```
 
-24 tests cover the handler pipeline, both channel adapters, storage,
+25 tests cover the handler pipeline, both channel adapters, storage,
 voice conversion, and Celery defaults/idempotent claiming.
 
 ## License

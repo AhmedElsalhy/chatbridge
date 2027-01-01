@@ -22,9 +22,10 @@ class LocalMediaStore:
         return str(path)
 
     def delete_older_than(self, days: int) -> int:
+        """Delete media older than `days`, incoming and outgoing."""
         cutoff = time.time() - days * 86400
         removed = 0
-        for path in self._root.iterdir():
+        for path in self._root.rglob("*"):
             if path.is_file() and path.stat().st_mtime < cutoff:
                 path.unlink()
                 removed += 1
