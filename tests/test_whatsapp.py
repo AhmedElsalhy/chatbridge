@@ -72,3 +72,11 @@ def test_hmac_signature():
     assert a.verify_webhook(body, sig)
     assert not a.verify_webhook(body, "deadbeef")
     assert adapter().verify_webhook(body, None)  # no secret configured
+
+
+def test_name_from_push_name():
+    payload = incoming()
+    del payload["payload"]["notifyName"]
+    payload["payload"]["_data"] = {"pushName": "Ahmed Salem"}
+    msgs = adapter().parse_webhook(payload)
+    assert msgs[0].customer.name == "Ahmed Salem"

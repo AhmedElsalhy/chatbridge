@@ -59,7 +59,14 @@ class WhatsAppWAHA(ChannelAdapter):
 
         direction = (Direction.OUTGOING if data.get("fromMe")
                      else Direction.INCOMING)
-        name = data.get("notifyName") or (data.get("_data") or {}).get("notifyName")
+        name = None
+        if not data.get("fromMe"):
+            raw = data.get("_data") or {}
+            for candidate in (data.get("notifyName"), raw.get("notifyName"),
+                              data.get("pushName"), raw.get("pushName")):
+                if isinstance(candidate, str) and candidate.strip():
+                    name = candidate.strip()
+                    break
         customer = Customer(channel=self.channel, external_id=chat_id,
                             name=name, phone=self._phone_from(chat_id))
         media, mtype = self._media(data)
