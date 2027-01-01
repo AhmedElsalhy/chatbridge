@@ -13,7 +13,7 @@ def chatbridge_blueprint(kit) -> Blueprint:
 
     @bp.post("/whatsapp")
     def whatsapp_webhook():
-        signature = request.headers.get("X-Webhook-Hmac-Sha512")
+        signature = request.headers.get("X-Webhook-Hmac")
         messages = kit.handle_webhook("whatsapp", request.get_json(force=True),
                                       request.get_data(), signature)
         return jsonify({"stored": len(messages)})

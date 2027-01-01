@@ -17,7 +17,7 @@ def chatbridge_router(kit) -> APIRouter:
         body = await request.body()
         messages = kit.handle_webhook(
             "whatsapp", await request.json(), body,
-            request.headers.get("x-webhook-hmac-sha512"))
+            request.headers.get("x-webhook-hmac"))
         return {"stored": len(messages)}
 
     @router.get("/messenger")
