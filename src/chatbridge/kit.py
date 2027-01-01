@@ -1,0 +1,65 @@
+"""ChatBridge facade: the one object a project configures.
+
+    kit = ChatBridge(
+        channels={
+            "whatsapp": WhatsAppWAHA(base_url=..., session=..., api_key=...),
+            "messenger": MessengerMeta(page_id=..., page_token=...),
+        },
+        channel_configs={...},          # same kwargs, for worker rebuild
+        database_url="postgresql://...",
+        broker_url="amqp://guest:guest@localhost//",
+        backend_url="redis://localhost:6379/0",
+        media_root="media",
+    )
+
+    @kit.on_message
+    def handle(message):
+        kit.send_text(message.customer, "تمام، وصلت رسالتك")
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+from .core.handler import MessageHandler, MessageHook
+from .core.interfaces import ChannelAdapter
+from .core.models import Customer
+from .storage.local_media import LocalMediaStore
+from .storage.postgres import PostgresStorage
+from .tasks.celery_tasks import customer_payload, make_celery
+
+
+class ChatBridge:
+    def __init__(self, channels: dict[str, ChannelAdapter],
+                 channel_configs: dict[str, dict],
+                 database_url: str, broker_url: str, backend_url: str,
+                 media_root: str | Path = "media",
+                 media_retention_days: int = 30) -> None:
+        self.channels = channels
+        self._configs = channel_configs
+        self.storage = PostgresStorage(database_url)
+        self.media = LocalMediaStore(media_root)
+        self.handler = MessageHandler(channels, self.storage)
+        self.celery = make_celery(broker_url, backend_url,
+                                  media_root=str(media_root),
+                                  media_retention_days=media_retention_days)
+
+    def on_message(self, hook: MessageHook) -> MessageHook:
+        return self.handler.on_message(hook)
+
+    def handle_webhook(self, channel_name: str, payload: dict,
+                       body: bytes = b"", signature: str | None = None):
+        return self.handler.handle_webhook(channel_name, payload, body,
+                                           signature)
+
+    def send_text(self, customer: Customer, text: str):
+        """Queue a text send. Returns the Celery AsyncResult."""
+        name = customer.channel.value
+        return self.celery.chatbridge_send_text.delay(
+            name, self._configs[name], customer_payload(customer), text)
+
+    def send_media(self, customer: Customer, file_path: str | Path,
+                   caption: str | None = None):
+        name = customer.channel.value
+        return self.celery.chatbridge_send_media.delay(
+            name, self._configs[name], customer_payload(customer),
+            str(file_path), caption)

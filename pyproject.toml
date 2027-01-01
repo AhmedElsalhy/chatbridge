@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "chatbridge"
+version = "0.1.0"
+description = "Reusable multi-channel messaging toolkit: WhatsApp (WAHA) and Messenger (Meta) behind one clean interface, with Celery task queue."
+requires-python = ">=3.11"
+dependencies = ["requests>=2.32"]
+
+[project.optional-dependencies]
+celery = ["celery>=5.4", "redis>=5.0"]
+postgres = ["SQLAlchemy>=2.0", "psycopg2-binary>=2.9"]
+flask = ["flask>=3.0"]
+fastapi = ["fastapi>=0.115"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
