@@ -133,6 +133,8 @@ Bring your own database: implement the `Storage` protocol
 pass it as `ChatBridge(..., storage=MyStorage())` instead of
 `database_url`. The worker uses the same object for the outgoing
 status claim, so idempotent sending keeps working.
+A complete working example (SQLite) is in
+`examples/custom_storage_sqlite.py`.
 
 ## Celery tuning
 
@@ -169,7 +171,7 @@ Available options: `max_retries`, `retry_delay`, `acks_late`,
 python -m pytest tests/
 ```
 
-27 tests cover the handler pipeline, both channel adapters, storage,
+28 tests cover the handler pipeline, both channel adapters, storage,
 voice conversion, and Celery defaults/idempotent claiming.
 
 ## License
