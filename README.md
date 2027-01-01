@@ -20,8 +20,10 @@ notes on both channels.
   `ChannelAdapter`; the handler, storage, and tasks never change.
 - **Bundled storage, replaceable.** Customers and messages live in
   `chatbridge_customers` / `chatbridge_messages` inside the project
-  database, created automatically. Media files are stored locally and
-  cleaned up periodically by Celery Beat (default retention: 30 days).
+  database, created automatically. Media files (incoming and outgoing)
+  are stored locally; Celery Beat checks daily at 03:00 and deletes
+  files older than `media_retention_days` (default 30). Messages and
+  customer rows are never deleted.
 - **At-least-once sending.** Outgoing messages are stored first, then
   queued through Celery with retries. The outgoing row's `status`
   (`pending -> sending -> sent/failed`) is claimed atomically before
