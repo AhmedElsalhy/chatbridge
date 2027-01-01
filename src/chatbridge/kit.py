@@ -22,7 +22,7 @@ from pathlib import Path
 
 from .core.handler import MessageHandler, MessageHook
 from .core.interfaces import ChannelAdapter
-from .core.models import Customer
+from .core.models import Customer, Direction, Message, MessageType
 from .storage.local_media import LocalMediaStore
 from .storage.postgres import PostgresStorage
 from .tasks.celery_tasks import customer_payload, make_celery
@@ -52,7 +52,15 @@ class ChatBridge:
                                            signature)
 
     def send_text(self, customer: Customer, text: str):
-        """Queue a text send. Returns the Celery AsyncResult."""
+        """Store the outgoing message, then queue the send.
+
+        Returns the Celery AsyncResult."""
+        import uuid
+        self.storage.save_message(Message(
+            channel=customer.channel,
+            external_id=f"out-{uuid.uuid4()}",
+            customer=customer, direction=Direction.OUTGOING,
+            type=MessageType.TEXT, text=text))
         name = customer.channel.value
         return self.celery.chatbridge_send_text.delay(
             name, self._configs[name], customer_payload(customer), text)
