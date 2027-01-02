@@ -288,6 +288,12 @@ def answer(customer, messages):
 Buffering is per customer in Redis, so the backend URL must be
 Redis. `on_message` still fires per message as before.
 
+> **Note:** the 7 seconds is just an example value for
+> `debounce_seconds` — set any quiet window you like. The result
+> handed to `on_messages` is a **list of `Message` objects** in
+> arrival order, together with the `customer` they belong to.
+
+
 ## Tests
 
 ```bash
