@@ -37,6 +37,7 @@ kit = ChatBridge(
     backend_url=os.environ.get("CELERY_BACKEND_URL",
                                "redis://localhost:6379/0"),
     media_root="media-load-test",
+    celery_options={"queue_name": "chatbridge-load"},
 )
 celery_app = kit.celery
 
