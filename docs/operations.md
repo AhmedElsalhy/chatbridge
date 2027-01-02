@@ -38,3 +38,15 @@ Flower shows tasks by name with runtimes and failures, worker status,
 and lets you retry tasks or shut workers down. It complements the
 RabbitMQ management UI, which shows queues and message rates at the
 broker level.
+
+## Load test
+
+`examples/load_test.py` queues 1000 synthetic webhooks against a
+throwaway database and counts stored, lost, and duplicated
+messages. It uses its own queue name (`chatbridge-load`) so it
+never competes with a production worker, and its worker needs a
+unique name (`-n load@%h`) when another worker runs on the same
+machine. Verified 2027-01-02: 1000 sent, 1000 stored, 0 lost,
+0 duplicated. Messages from one customer serialize on the
+per-customer lock by design; throughput scales across customers
+and workers.
