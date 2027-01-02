@@ -242,7 +242,7 @@ class _SendTask(_ChatbridgeTask):
             if wait <= 0:
                 return
             if waited + wait > 10:
-                raise self.retry(countdown=wait, max_retries=None)
+                raise self.retry(countdown=wait, max_retries=100)
             time.sleep(wait)
             waited += wait
 
@@ -297,7 +297,8 @@ class DownloadMediaTask(_ChatbridgeTask):
                                     headers=adapter.media_headers())
             response.raise_for_status()
         except requests.HTTPError as exc:
-            status = exc.response.status_code if exc.response else 0
+            status = (exc.response.status_code
+                          if exc.response is not None else 0)
             if 400 <= status < 500 and status not in (408, 429):
                 log.error("Media for %s gone (%s); not retrying",
                           external_id, status)
@@ -452,7 +453,20 @@ class RecoverStuckTask(_ChatbridgeTask):
             config = (state.channel_configs or {}).get(
                 message.channel.value, {})
             customer = customer_payload(message.customer)
-            if message.media and message.media.local_path:
+            if (message.text or "").startswith("sticker:"):
+                self.app.tasks["chatbridge.send_sticker"].delay(
+                    message.channel.value, config, customer,
+                    None, message.text.split(":", 1)[1],
+                    message.external_id)
+            elif message.type.value == "voice" and message.media \
+                    and message.media.local_path:
+                import os
+                self.app.tasks["chatbridge.send_voice"].delay(
+                    message.channel.value, config, customer,
+                    message.media.local_path,
+                    os.path.basename(message.media.local_path),
+                    message.media.mime_type, message.external_id)
+            elif message.media and message.media.local_path:
                 self.app.tasks["chatbridge.send_media"].delay(
                     message.channel.value, config, customer,
                     message.media.local_path, message.text,

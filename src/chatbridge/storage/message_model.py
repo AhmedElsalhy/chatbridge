@@ -23,9 +23,11 @@ class MessageModel:
     def exists(session: Session, channel: Channel,
                external_id: str) -> bool:
         """True when this channel message is already stored."""
+        from sqlalchemy import or_
         found = session.scalar(select(MessageRow.id).where(
             MessageRow.channel == channel.value,
-            MessageRow.external_id == external_id))
+            or_(MessageRow.external_id == external_id,
+                MessageRow.provider_id == external_id)))
         return found is not None
 
     @staticmethod
@@ -170,7 +172,7 @@ class MessageModel:
         return list(session.scalars(
             select(MessageRow)
             .where(MessageRow.direction == Direction.OUTGOING.value,
-                   MessageRow.status == "sending",
+                   MessageRow.status.in_(("sending", "pending")),
                    MessageRow.status_updated_at < cutoff)).all())
 
     @staticmethod
@@ -181,7 +183,7 @@ class MessageModel:
         result = session.execute(
             update(MessageRow)
             .where(MessageRow.external_id == external_id,
-                   MessageRow.status == "sending",
+                   MessageRow.status.in_(("sending", "pending")),
                    MessageRow.status_updated_at < cutoff)
             .values(status="failed",
                     status_updated_at=datetime.now(timezone.utc)))

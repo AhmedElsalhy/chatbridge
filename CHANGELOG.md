@@ -6,6 +6,19 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.4] - 2027-01-02
+
+### Fixed
+- Outgoing echoes no longer trigger hooks (no reply loops) and
+  deduplicate against the stored provider id.
+- Rate-limit waits retry up to 100 times instead of failing
+  after the default 3.
+- Recovery also requeues old pending messages, not only stuck
+  sending ones, so a broker outage cannot strand a message.
+- Recovery resends stickers and voice through their own tasks
+  instead of as text or unconverted media.
+- Media download treats 4xx responses as permanent correctly.
+
 ## [0.3.3] - 2027-01-02
 
 ### Fixed

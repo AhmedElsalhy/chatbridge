@@ -168,8 +168,11 @@ class MessageHandler:
                 # leaves it pending for recovery, never lost.
                 self._schedule_event(saved)
                 return True
-            for hook in self._hooks:
-                hook(message)
+            # Hooks are for incoming messages only: an outgoing
+            # echo must never trigger a reply loop.
+            if message.direction.value == "incoming":
+                for hook in self._hooks:
+                    hook(message)
             if (self._debouncer is not None and self._batch_hooks
                     and message.direction.value == "incoming"):
                 generation, delay = self._debouncer.add(message)
@@ -191,8 +194,9 @@ class MessageHandler:
         if payload is None:
             return False
         message = message_from_payload(payload)
-        for hook in self._hooks:
-            hook(message)
+        if message.direction.value == "incoming":
+            for hook in self._hooks:
+                hook(message)
         customer = message.customer
         if (self._debouncer is not None and self._batch_hooks
                 and message.direction.value == "incoming"):
