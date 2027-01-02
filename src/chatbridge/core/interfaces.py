@@ -30,6 +30,11 @@ class ChannelAdapter(ABC):
     def verify_webhook(self, body: bytes, signature: str | None) -> bool:
         """True when the webhook signature is valid (or not configured)."""
 
+    def media_headers(self) -> dict:
+        """Headers for downloading incoming media URLs, when the
+        channel protects them (WAHA serves files behind its API key)."""
+        return {}
+
     @abstractmethod
     def send_text(self, customer: Customer, text: str) -> str:
         """Send a text message. Returns the channel message id."""

@@ -93,7 +93,7 @@ class MessageHandler:
                 continue
             # Download outside the lock: a large file must not block
             # the same customer's other messages while it downloads.
-            message = self._download_media(message)
+            message = self._download_media(message, adapter)
             if self._store_and_announce(message):
                 stored.append(message)
         return stored
@@ -122,7 +122,7 @@ class MessageHandler:
         return self._storage.message_exists(message.channel,
                                             message.external_id)
 
-    def _download_media(self, message: Message) -> Message:
+    def _download_media(self, message: Message, adapter) -> Message:
         """Download incoming media before its temporary URL expires."""
         media = message.media
         if (self._media_store is None or media is None
@@ -130,7 +130,8 @@ class MessageHandler:
             return message
         try:
             import requests
-            response = requests.get(media.url, timeout=30)
+            response = requests.get(media.url, timeout=30,
+                                    headers=adapter.media_headers())
             response.raise_for_status()
             local_path = self._media_store.save(
                 media.filename or "file", response.content)

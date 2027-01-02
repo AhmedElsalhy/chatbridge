@@ -62,6 +62,10 @@ class WhatsAppWAHA(ChannelAdapter):
             return False
         return bool(data.get("id"))
 
+    def media_headers(self) -> dict:
+        """WAHA file URLs need the API key header."""
+        return {"X-Api-Key": self._api_key} if self._api_key else {}
+
     def parse_webhook(self, payload: dict) -> list[Message]:
         """Convert a WAHA message.any event into a normalized message."""
         if payload.get("event") != "message.any":
