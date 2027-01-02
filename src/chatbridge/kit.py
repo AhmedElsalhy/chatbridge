@@ -24,7 +24,6 @@ from .core.contracts import Customer, Media, Message
 from .core.enums import Direction, MessageType
 from .core.handler import MessageHandler, MessageHook
 from .core.interfaces import ChannelAdapter, Storage
-from .services.voice import create_voice_attachment
 from .storage.local_media import LocalMediaStore
 from .storage.postgres import PostgresStorage
 from .tasks.celery_tasks import customer_payload, make_celery
