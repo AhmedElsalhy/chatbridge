@@ -227,23 +227,6 @@ knobs `lock_url` (default: the Redis backend URL), `lock_expire`
   customers; chatbridge falls back to the conversation participant name.
 - Meta tokens travel in the `Authorization` header, never in URLs.
 
-## Tests
-
-```bash
-python -m pytest tests/
-```
-
-39 tests cover the handler pipeline, both channel adapters, storage,
-voice conversion, Celery defaults/idempotent claiming, the queued
-incoming webhook path with its two queues, and the production
-hardening (pagination, dead letters, rate limits, metrics/health,
-stuck-send recovery).
-
-## License
-
-MIT
-
-
 ## Required webhook subscriptions
 
 Subscribe only to what the package reads; everything else is
@@ -304,3 +287,21 @@ def answer(customer, messages):
 
 Buffering is per customer in Redis, so the backend URL must be
 Redis. `on_message` still fires per message as before.
+
+## Tests
+
+```bash
+python -m pytest tests/
+```
+
+39 tests cover the handler pipeline, both channel adapters, storage,
+voice conversion, Celery defaults/idempotent claiming, the queued
+incoming webhook path with its two queues, and the production
+hardening (pagination, dead letters, rate limits, metrics/health,
+stuck-send recovery).
+
+## License
+
+MIT
+
+

@@ -17,6 +17,8 @@ your project is baked into the package.
 | `flower_username` / `flower_password` | `None` | Flower basic-auth credentials |
 | `pool_size` / `max_overflow` | `5` / `10` | Database connection pool per process |
 | `max_webhook_bytes` | `1048576` | Largest webhook body accepted (413 beyond) |
+| `debounce_seconds` | `0` | Quiet window before `on_messages` fires (0 = off) |
+| `debounce_max_seconds` | `30` | Cap on total debounce wait from the first message |
 
 ## Celery tuning
 
@@ -43,8 +45,9 @@ the Redis backend URL), `lock_expire` (default 60s),
 
 Implement the `Storage` protocol (`save_message`, `message_exists`,
 `list_conversations`, `list_messages`, `get_customer`,
-`claim_outgoing`, `set_status`, `list_stuck_outgoing`,
-`reset_stuck_outgoing`) and pass it as
+`claim_outgoing`, `set_status`, `set_media_path`, `set_provider_id`,
+`provider_id_for`, `save_reaction`, `list_reactions`,
+`list_stuck_outgoing`, `reset_stuck_outgoing`) and pass it as
 `ChatBridge(..., storage=MyStorage())` instead of `database_url`. The
 worker uses the same object for the outgoing status claim, so
 idempotent sending keeps working. A complete working example (SQLite)

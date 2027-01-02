@@ -6,11 +6,41 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Reactions on both channels: incoming reactions are stored
+  (`chatbridge_reactions`, one emoji per actor per message) and
+  attached by the read API; `send_reaction` queues the business's
+  reaction or removal. WhatsApp needs the `message.reaction`
+  webhook event, Messenger the `message_reactions` field.
+- Stickers: `MessageType.STICKER` on receive for both channels;
+  `send_sticker` takes a WebP file on WhatsApp and a `sticker_id`
+  from Meta's free packs on Messenger.
+- Debounced batches for agents: `debounce_seconds` buffers each
+  customer's burst in Redis and `on_messages` receives
+  `(customer, messages)` after the quiet window, capped by
+  `debounce_max_seconds`.
+- Flower monitoring: `run_flower()` with basic-auth credentials,
+  behind the `flower` extra.
+- Scale and safety: composite indexes, one-query conversation
+  previews, cached identity lookups, connection-pool knobs,
+  webhook body size cap, permanent send errors that fail fast
+  instead of retrying (expired token, outside the 24h window,
+  invalid request), and media download / voice conversion moved
+  into worker tasks so webhooks and sends return immediately.
+- Outgoing rows keep a stable `external_id` and record the
+  provider's message id in `provider_id`; reactions resolve
+  through it in both directions.
+- Documentation site (MkDocs) and required webhook subscription
+  guidance in the README.
+
 ### Changed
 
 - Voice conversion moved to `services/voice.py`; the public imports
   (`VoiceAttachment`, `VoiceConversionError`, `create_voice_attachment`)
   are unchanged.
+- Distribution renamed to `chatbridge-kit` for PyPI; the import
+  name stays `chatbridge`.
 
 ## [0.2.0] - 2027-01-02
 
