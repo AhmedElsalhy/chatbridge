@@ -43,7 +43,8 @@ class MessageHandler:
                  storage: Storage, media_store=None,
                  lock: CustomerLock | None = None, metrics=None,
                  download_inline: bool = True,
-                 debouncer=None, schedule_flush=None) -> None:
+                 debouncer=None, schedule_flush=None,
+                 schedule_event=None) -> None:
         """Store adapters, storage, media store, lock, and metrics.
 
         With download_inline=False the message is stored first and
@@ -59,6 +60,7 @@ class MessageHandler:
         self._reaction_hooks: list = []
         self._debouncer = debouncer
         self._schedule_flush = schedule_flush
+        self._schedule_event = schedule_event
         self._download_inline = download_inline
 
     def on_message(self, hook: MessageHook) -> MessageHook:
@@ -151,10 +153,21 @@ class MessageHandler:
             if self._already_stored(message):
                 self._metrics.incr("incoming_duplicate")
                 return False
-            if not self._storage.save_message(message):
+            use_outbox = (self._schedule_event is not None
+                          and hasattr(self._storage, "claim_event"))
+            saved = self._storage.save_message(
+                message, with_event=use_outbox) \
+                if use_outbox else self._storage.save_message(message)
+            if not saved:
                 self._metrics.incr("incoming_duplicate")
                 return False
             self._metrics.incr("incoming_stored")
+            if use_outbox:
+                # Hooks run in the deliver_event task; the event row
+                # was written with the message, so a crash here
+                # leaves it pending for recovery, never lost.
+                self._schedule_event(saved)
+                return True
             for hook in self._hooks:
                 hook(message)
             if (self._debouncer is not None and self._batch_hooks
@@ -165,6 +178,31 @@ class MessageHandler:
                                          customer.external_id,
                                          generation, delay)
             return True
+
+    def deliver_event(self, event_id: int) -> bool:
+        """Deliver one outbox event to the hooks, at least once.
+
+        The event is marked delivered only after every hook ran,
+        so a crash mid-delivery redelivers instead of losing the
+        message. Hooks must tolerate a rare repeat."""
+        from ..services.events import message_from_payload
+
+        payload = self._storage.claim_event(event_id)
+        if payload is None:
+            return False
+        message = message_from_payload(payload)
+        for hook in self._hooks:
+            hook(message)
+        customer = message.customer
+        if (self._debouncer is not None and self._batch_hooks
+                and message.direction.value == "incoming"):
+            generation, delay = self._debouncer.add(message)
+            if self._schedule_flush is not None:
+                self._schedule_flush(customer.channel.value,
+                                     customer.external_id,
+                                     generation, delay)
+        self._storage.mark_event_delivered(event_id)
+        return True
 
     def _already_stored(self, message: Message) -> bool:
         """True when this channel message id is already in storage."""

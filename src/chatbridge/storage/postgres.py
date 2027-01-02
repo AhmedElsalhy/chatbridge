@@ -16,16 +16,18 @@ from ..core.contracts import (Conversation, Customer, Message,
                               Reaction, StoredMessage)
 from ..core.enums import Channel
 from .customer_model import CustomerModel
+from .event_model import EventModel
 from .message_model import MessageModel
 from .reaction_model import ReactionModel
 from .schemas.base import Base
 from .schemas.customer import CustomerRow
+from .schemas.event import EventRow
 from .schemas.message import MessageRow
 from .schemas.reaction import ReactionRow
 
 # The table rows are also importable from this module.
 __all__ = ["PostgresStorage", "Base", "CustomerRow", "MessageRow",
-           "ReactionRow"]
+           "ReactionRow", "EventRow"]
 
 
 class PostgresStorage:
@@ -79,11 +81,15 @@ class PostgresStorage:
         with self._sessions() as session:
             return MessageModel.exists(session, channel, external_id)
 
-    def save_message(self, message: Message) -> bool:
+    def save_message(self, message: Message,
+                     with_event: bool = False) -> int | bool:
         """Store customer + message in one transaction.
 
         False when the message is a duplicate; a name/phone learned
-        from it is still backfilled onto the customer."""
+        from it is still backfilled onto the customer. With
+        with_event, an outbox event is written in the same
+        transaction and its id is returned instead of True, so a
+        stored message can never lose its hook delivery."""
         with self._sessions() as session:
             customer = CustomerModel.get_or_create(session, message.customer)
             if MessageModel.exists(session, message.channel,
@@ -91,8 +97,31 @@ class PostgresStorage:
                 session.commit()
                 return False
             MessageModel.add(session, message, customer.id)
+            event_id = EventModel.add(session, message) \
+                if with_event else True
             session.commit()
-            return True
+            return event_id
+
+    def claim_event(self, event_id: int,
+                    max_attempts: int = 5) -> str | None:
+        """Claim a pending outbox event; return its payload."""
+        with self._sessions() as session:
+            payload = EventModel.claim(session, event_id, max_attempts)
+            session.commit()
+            return payload
+
+    def mark_event_delivered(self, event_id: int) -> None:
+        """Record that an outbox event reached the hooks."""
+        with self._sessions() as session:
+            EventModel.mark_delivered(session, event_id)
+            session.commit()
+
+    def list_pending_events(self, older_than_seconds: int = 60,
+                            limit: int = 100) -> list[int]:
+        """Ids of outbox events still awaiting delivery."""
+        with self._sessions() as session:
+            return EventModel.list_pending(
+                session, older_than_seconds, limit)
 
     def claim_outgoing(self, external_id: str) -> bool:
         """Claim an outgoing message for one send attempt."""

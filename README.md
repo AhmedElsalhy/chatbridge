@@ -294,6 +294,15 @@ Redis. `on_message` still fires per message as before.
 > arrival order, together with the `customer` they belong to.
 
 
+## Reliable hook delivery (outbox)
+
+Incoming messages and an outbox event are written in one
+transaction. Hooks run from a `chatbridge.deliver_event` task and
+the event is marked delivered only after they succeed, so a worker
+crash can delay a hook but never lose it. Beat requeues stale
+pending events every 5 minutes. Delivery is at-least-once: make
+hooks tolerate a rare repeat.
+
 ## Idempotency keys
 
 Every send method accepts `idempotency_key`. Repeating a call

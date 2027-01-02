@@ -447,11 +447,42 @@ class RecoverStuckTask(_ChatbridgeTask):
         return recovered
 
 
+class DeliverEventTask(_ChatbridgeTask):
+    """Deliver one outbox event to the project hooks."""
+
+    name = "chatbridge.deliver_event"
+
+    def run(self, event_id: int) -> bool:
+        """Run the hooks for a pending event, at least once."""
+        if self.state.handler is None:
+            return False
+        return self.state.handler.deliver_event(event_id)
+
+
+class RecoverEventsTask(_ChatbridgeTask):
+    """Requeue outbox events a crashed worker left pending."""
+
+    name = "chatbridge.recover_events"
+
+    def run(self) -> int:
+        """Queue delivery for every stale pending event."""
+        state = self.state
+        if state.storage is None or not hasattr(
+                state.storage, "list_pending_events"):
+            return 0
+        ids = state.storage.list_pending_events(older_than_seconds=60)
+        for event_id in ids:
+            self.app.tasks["chatbridge.deliver_event"].delay(event_id)
+        if ids and state.metrics:
+            state.metrics.incr("recovered_events", len(ids))
+        return len(ids)
+
+
 _TASK_CLASSES = (ProcessWebhookTask, SendTextTask, SendMediaTask,
                  DownloadMediaTask, SendVoiceTask, SendReactionTask,
                  FlushDebounceTask, SendStickerTask,
-                 CleanupMediaTask,
-                 RecoverStuckTask)
+                 CleanupMediaTask, DeliverEventTask,
+                 RecoverEventsTask, RecoverStuckTask)
 
 
 # --- App factory ---------------------------------------------------
@@ -520,6 +551,8 @@ def make_celery(broker_url: str, backend_url: str,
             "chatbridge.flush_debounce": {"queue": incoming_queue},
             "chatbridge.cleanup_media": {"queue": outgoing_queue},
             "chatbridge.recover_stuck": {"queue": outgoing_queue},
+            "chatbridge.deliver_event": {"queue": incoming_queue},
+            "chatbridge.recover_events": {"queue": incoming_queue},
         },
     )
     schedule = {}
@@ -534,6 +567,10 @@ def make_celery(broker_url: str, backend_url: str,
             "task": "chatbridge.recover_stuck",
             "schedule": 300.0,
         }
+    schedule["chatbridge-recover-events"] = {
+        "task": "chatbridge.recover_events",
+        "schedule": 300.0,
+    }
     if schedule:
         app.conf.beat_schedule = schedule
     if storage is None and database_url:
@@ -569,4 +606,5 @@ def make_celery(broker_url: str, backend_url: str,
     app.chatbridge_send_reaction = app.tasks["chatbridge.send_reaction"]
     app.chatbridge_send_sticker = app.tasks["chatbridge.send_sticker"]
     app.chatbridge_flush_debounce = app.tasks["chatbridge.flush_debounce"]
+    app.chatbridge_deliver_event = app.tasks["chatbridge.deliver_event"]
     return app

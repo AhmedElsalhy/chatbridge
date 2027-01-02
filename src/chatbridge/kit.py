@@ -91,7 +91,9 @@ class ChatBridge:
             schedule_flush=lambda channel, external_id, generation,
             delay: self.celery.chatbridge_flush_debounce.apply_async(
                 args=[channel, external_id, generation],
-                countdown=delay))
+                countdown=delay),
+            schedule_event=lambda event_id:
+            self.celery.chatbridge_deliver_event.delay(event_id))
         self.celery = make_celery(broker_url, backend_url,
                                   media_root=str(media_root),
                                   media_retention_days=media_retention_days,

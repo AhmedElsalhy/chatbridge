@@ -9,6 +9,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 - `idempotency_key` on all send methods: a repeated key for the
   same customer queues nothing new and returns `None`.
+- Transactional outbox (`chatbridge_events`): incoming hook
+  delivery is at-least-once and survives worker crashes; Beat
+  recovers stale pending events.
 
 ### Added
 
