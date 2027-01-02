@@ -73,3 +73,24 @@ chatbridge.send_sticker(customer, file_path="sticker.webp")
 # (Pages cannot send custom sticker files)
 chatbridge.send_sticker(customer, sticker_id="369239263222822")
 ```
+
+
+## Debounced batches for agents
+
+Customers often send several short messages in a row. Set
+`debounce_seconds` and register `on_messages` to receive the whole
+burst once the customer has been quiet for that window
+(`debounce_max_seconds`, default 30, caps the total wait):
+
+```python
+chatbridge = ChatBridge(..., debounce_seconds=7)
+
+@chatbridge.on_messages
+def answer(customer, messages):
+    text = "\n".join(m.text for m in messages if m.text)
+    reply = agent.run(text)
+    chatbridge.send_text(customer, reply)
+```
+
+Buffering is per customer in Redis, so the backend URL must be
+Redis. `on_message` still fires per message as before.

@@ -374,6 +374,20 @@ class SendReactionTask(_ChatbridgeTask):
         return emoji or ""
 
 
+class FlushDebounceTask(_ChatbridgeTask):
+    """Fire the batch hooks for one customer's debounced burst."""
+
+    name = "chatbridge.flush_debounce"
+
+    def run(self, channel: str, external_id: str,
+            generation: int) -> int:
+        """Deliver the buffered batch when still the latest."""
+        if self.state.handler is None:
+            return 0
+        return self.state.handler.flush_debounce(
+            channel, external_id, generation)
+
+
 # --- Maintenance ---------------------------------------------------
 
 
@@ -434,7 +448,8 @@ class RecoverStuckTask(_ChatbridgeTask):
 
 
 _TASK_CLASSES = (ProcessWebhookTask, SendTextTask, SendMediaTask,
-                 DownloadMediaTask, SendVoiceTask, SendReactionTask, SendStickerTask,
+                 DownloadMediaTask, SendVoiceTask, SendReactionTask,
+                 FlushDebounceTask, SendStickerTask,
                  CleanupMediaTask,
                  RecoverStuckTask)
 
@@ -502,6 +517,7 @@ def make_celery(broker_url: str, backend_url: str,
             "chatbridge.download_media": {"queue": incoming_queue},
             "chatbridge.send_reaction": {"queue": outgoing_queue},
             "chatbridge.send_sticker": {"queue": outgoing_queue},
+            "chatbridge.flush_debounce": {"queue": incoming_queue},
             "chatbridge.cleanup_media": {"queue": outgoing_queue},
             "chatbridge.recover_stuck": {"queue": outgoing_queue},
         },
@@ -552,4 +568,5 @@ def make_celery(broker_url: str, backend_url: str,
     app.chatbridge_send_voice = app.tasks["chatbridge.send_voice"]
     app.chatbridge_send_reaction = app.tasks["chatbridge.send_reaction"]
     app.chatbridge_send_sticker = app.tasks["chatbridge.send_sticker"]
+    app.chatbridge_flush_debounce = app.tasks["chatbridge.flush_debounce"]
     return app

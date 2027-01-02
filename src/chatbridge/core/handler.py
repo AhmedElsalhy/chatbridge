@@ -42,7 +42,8 @@ class MessageHandler:
     def __init__(self, adapters: dict[str, ChannelAdapter],
                  storage: Storage, media_store=None,
                  lock: CustomerLock | None = None, metrics=None,
-                 download_inline: bool = True) -> None:
+                 download_inline: bool = True,
+                 debouncer=None, schedule_flush=None) -> None:
         """Store adapters, storage, media store, lock, and metrics.
 
         With download_inline=False the message is stored first and
@@ -54,13 +55,37 @@ class MessageHandler:
         self._lock = lock or _Unlocked()
         self._metrics = metrics or _NoMetrics()
         self._hooks: list[MessageHook] = []
+        self._batch_hooks: list = []
         self._reaction_hooks: list = []
+        self._debouncer = debouncer
+        self._schedule_flush = schedule_flush
         self._download_inline = download_inline
 
     def on_message(self, hook: MessageHook) -> MessageHook:
         """Register a callback for each newly stored message."""
         self._hooks.append(hook)
         return hook
+
+    def on_messages(self, hook):
+        """Register a callback for a debounced batch of messages.
+
+        The hook receives (customer, messages) once the customer
+        has been quiet for the debounce window. Needs
+        debounce_seconds set on ChatBridge."""
+        self._batch_hooks.append(hook)
+        return hook
+
+    def flush_debounce(self, channel: str, external_id: str,
+                       generation: int) -> int:
+        """Fire the batch hooks when the generation is current."""
+        if self._debouncer is None:
+            return 0
+        messages = self._debouncer.take(channel, external_id, generation)
+        if not messages:
+            return 0
+        for hook in self._batch_hooks:
+            hook(messages[0].customer, messages)
+        return len(messages)
 
     def on_reaction(self, hook):
         """Register a callback for each incoming reaction."""
@@ -132,6 +157,13 @@ class MessageHandler:
             self._metrics.incr("incoming_stored")
             for hook in self._hooks:
                 hook(message)
+            if (self._debouncer is not None and self._batch_hooks
+                    and message.direction.value == "incoming"):
+                generation, delay = self._debouncer.add(message)
+                if self._schedule_flush is not None:
+                    self._schedule_flush(customer.channel.value,
+                                         customer.external_id,
+                                         generation, delay)
             return True
 
     def _already_stored(self, message: Message) -> bool:

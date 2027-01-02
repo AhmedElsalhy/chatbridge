@@ -43,7 +43,9 @@ class ChatBridge:
                  flower_password: str | None = None,
                  pool_size: int = 5,
                  max_overflow: int = 10,
-                 max_webhook_bytes: int = 1024 * 1024) -> None:
+                 max_webhook_bytes: int = 1024 * 1024,
+                 debounce_seconds: float = 0,
+                 debounce_max_seconds: float = 30) -> None:
         """storage: bring your own database by implementing the
         Storage protocol; omit it and the bundled PostgreSQL storage
         is built from database_url. celery_options overrides any
@@ -73,10 +75,23 @@ class ChatBridge:
         lock, self.metrics_service, rate_limiter = \
             self._build_redis_services(backend_url, options)
         self.max_webhook_bytes = max_webhook_bytes
-        self.handler = MessageHandler(channels, self.storage,
-                                      media_store=self.media, lock=lock,
-                                      metrics=self.metrics_service,
-                                      download_inline=False)
+        debouncer = None
+        if debounce_seconds > 0:
+            if not backend_url.startswith(("redis://", "rediss://")):
+                raise ValueError(
+                    "debounce_seconds needs a Redis backend_url")
+            from .services.debounce import RedisDebouncer
+
+            debouncer = RedisDebouncer(backend_url, debounce_seconds,
+                                       debounce_max_seconds)
+        self.handler = MessageHandler(
+            channels, self.storage, media_store=self.media, lock=lock,
+            metrics=self.metrics_service, download_inline=False,
+            debouncer=debouncer,
+            schedule_flush=lambda channel, external_id, generation,
+            delay: self.celery.chatbridge_flush_debounce.apply_async(
+                args=[channel, external_id, generation],
+                countdown=delay))
         self.celery = make_celery(broker_url, backend_url,
                                   media_root=str(media_root),
                                   media_retention_days=media_retention_days,
@@ -191,6 +206,14 @@ class ChatBridge:
     def on_reaction(self, hook):
         """Register a callback for each incoming reaction."""
         return self.handler.on_reaction(hook)
+
+    def on_messages(self, hook):
+        """Register a callback for a debounced batch of messages.
+
+        With debounce_seconds set, the hook receives
+        (customer, messages) once the customer has been quiet for
+        that window, so an agent answers the whole burst at once."""
+        return self.handler.on_messages(hook)
 
     def handle_webhook(self, channel_name: str, payload: dict,
                        body: bytes = b"", signature: str | None = None) -> bool:
