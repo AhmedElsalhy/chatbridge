@@ -10,6 +10,8 @@ channel credentials and its own logic. Verified end to end against
 real WhatsApp and Messenger traffic: incoming and outgoing text,
 photos, files, and voice notes on both channels.
 
+📚 **Documentation:** https://ahmedelsalhy.github.io/chatbridge/
+
 ## Design
 
 - **Framework-agnostic core.** Data contracts, one adapter interface, and
