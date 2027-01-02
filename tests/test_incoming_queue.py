@@ -68,7 +68,7 @@ def test_process_webhook_task_stores_and_dedupes(tmp_path):
 def test_handle_webhook_verifies_then_queues(tmp_path):
     kit = ChatBridge(
         channels={"whatsapp": FakeAdapter()},
-        channel_configs={"whatsapp": {}},
+        channel_configs={"whatsapp": {"webhook_secret": "s"}},
         database_url=f"sqlite:///{tmp_path}/t.db",
         broker_url="amqp://guest:guest@localhost//",
         backend_url="redis://localhost:6379/0",
@@ -134,7 +134,7 @@ def test_kit_builds_redis_lock_from_backend(tmp_path):
                                              RedisCustomerLock)
     kit = ChatBridge(
         channels={"whatsapp": FakeAdapter()},
-        channel_configs={"whatsapp": {}},
+        channel_configs={"whatsapp": {"webhook_secret": "s"}},
         database_url=f"sqlite:///{tmp_path}/t.db",
         broker_url="amqp://guest:guest@localhost//",
         backend_url="redis://localhost:6379/0",
@@ -144,7 +144,7 @@ def test_kit_builds_redis_lock_from_backend(tmp_path):
     assert kit.handler._lock._expire == 30
     kit2 = ChatBridge(
         channels={"whatsapp": FakeAdapter()},
-        channel_configs={"whatsapp": {}},
+        channel_configs={"whatsapp": {"webhook_secret": "s"}},
         database_url=f"sqlite:///{tmp_path}/t2.db",
         broker_url="amqp://guest:guest@localhost//",
         backend_url="",

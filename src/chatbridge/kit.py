@@ -49,7 +49,8 @@ class ChatBridge:
                  max_overflow: int = 10,
                  max_webhook_bytes: int = 1024 * 1024,
                  debounce_seconds: float = 0,
-                 debounce_max_seconds: float = 30) -> None:
+                 debounce_max_seconds: float = 30,
+                 allow_unsigned: bool = False) -> None:
         """storage: bring your own database by implementing the
         Storage protocol; omit it and the bundled PostgreSQL storage
         is built from database_url. celery_options overrides any
@@ -66,12 +67,16 @@ class ChatBridge:
         for name, config in (channel_configs or {}).items():
             if not (config.get("webhook_secret")
                     or config.get("app_secret")):
+                secret_name = ("webhook_secret" if name == "whatsapp"
+                               else "app_secret")
+                if not allow_unsigned:
+                    raise ValueError(
+                        f"Channel {name} has no {secret_name}: "
+                        "forged webhooks would be accepted. Set it, "
+                        "or pass allow_unsigned=True for development.")
                 log.warning(
-                    "Channel %s has no webhook secret: forged "
-                    "webhooks will be accepted. Set %s before "
-                    "production.", name,
-                    "webhook_secret" if name == "whatsapp"
-                    else "app_secret")
+                    "Channel %s accepts unsigned webhooks "
+                    "(allow_unsigned=True); development only.", name)
         if storage is None:
             if not database_url:
                 raise ValueError(

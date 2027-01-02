@@ -489,6 +489,26 @@ class RecoverStuckTask(_ChatbridgeTask):
                     message.external_id, state.stuck_after):
                 continue
             customer = customer_payload(message.customer)
+            try:
+                self._requeue(message, customer)
+            except Exception:
+                # Broker down mid-recovery: put the row back to
+                # pending so the next sweep retries it.
+                state.storage.set_status(message.external_id,
+                                         "pending")
+                log.exception("Recovery requeue failed for %s; "
+                              "back to pending", message.external_id)
+                continue
+            recovered += 1
+        if recovered and state.metrics:
+            state.metrics.incr("recovered_stuck", recovered)
+        if recovered:
+            log.warning("Recovered %s stuck outgoing messages", recovered)
+        return recovered
+
+    def _requeue(self, message, customer) -> None:
+        """Queue the right send task for a recovered message."""
+        if True:
             if (message.text or "").startswith("sticker:"):
                 self.app.tasks["chatbridge.send_sticker"].delay(
                     message.channel.value, customer,
@@ -511,12 +531,6 @@ class RecoverStuckTask(_ChatbridgeTask):
                 self.app.tasks["chatbridge.send_text"].delay(
                     message.channel.value, customer,
                     message.text or "", message.external_id)
-            recovered += 1
-        if recovered and state.metrics:
-            state.metrics.incr("recovered_stuck", recovered)
-        if recovered:
-            log.warning("Recovered %s stuck outgoing messages", recovered)
-        return recovered
 
 
 class DeliverEventTask(_ChatbridgeTask):

@@ -148,6 +148,11 @@ class WhatsAppWAHA(ChannelAdapter):
             return []
         if data.get("fromMe") and data.get("from") == data.get("to"):
             return []  # self-chat
+        if data.get("fromMe") and data.get("source") == "api":
+            # Our own API send echoed back; already stored under
+            # its stable id. Phone-sent messages have no api
+            # source and still store.
+            return []
         message_id = data.get("id")
         if not message_id:
             return []

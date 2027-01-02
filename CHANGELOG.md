@@ -6,6 +6,19 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.0] - 2027-01-02
+
+### Changed
+- Webhook secrets are required: ChatBridge raises when a
+  channel has none, unless allow_unsigned=True is passed for
+  development.
+
+### Fixed
+- Recovery requeue failure returns the message to pending
+  instead of stranding it as failed.
+- WhatsApp API-source echoes are ignored, closing the
+  duplicate window before the provider id is recorded.
+
 ## [0.5.1] - 2027-01-02
 
 ### Fixed

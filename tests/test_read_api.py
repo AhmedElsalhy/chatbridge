@@ -77,7 +77,7 @@ class FakeStorage:
 def test_chatbridge_accepts_custom_storage(tmp_path):
     fake = FakeStorage()
     chatbridge = ChatBridge(
-        channels={}, channel_configs={"whatsapp": {}},
+        channels={}, channel_configs={"whatsapp": {"webhook_secret": "s"}},
         broker_url="memory://", backend_url="cache+memory://",
         media_root=str(tmp_path), storage=fake)
     assert chatbridge.storage is fake

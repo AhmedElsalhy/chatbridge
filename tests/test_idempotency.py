@@ -6,7 +6,7 @@ def make_bridge(tmp_path, monkeypatch):
     bridge = ChatBridge(
         channels=["whatsapp"],
         channel_configs={"whatsapp": {"base_url": "http://x",
-                                      "session": "s"}},
+                                      "session": "s", "webhook_secret": "s"}},
         database_url=f"sqlite:///{tmp_path}/t.db",
         broker_url="memory://", backend_url="cache+memory://",
         media_root=str(tmp_path / "media"))

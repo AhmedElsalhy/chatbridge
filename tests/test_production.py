@@ -114,7 +114,7 @@ def test_stuck_send_recovery(tmp_path):
 
     app = make_celery("amqp://guest:guest@localhost//",
                       "redis://localhost:6379/0", storage=storage,
-                      channel_configs={"whatsapp": {}})
+                      channel_configs={"whatsapp": {"webhook_secret": "s"}})
     requeued = []
     app.tasks["chatbridge.send_text"].delay = \
         lambda *args: requeued.append(args)

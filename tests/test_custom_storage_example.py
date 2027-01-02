@@ -177,7 +177,7 @@ class SqliteStorage:
 
 def test_example_end_to_end(tmp_path):
     chatbridge = ChatBridge(
-        channels={}, channel_configs={"whatsapp": {}},
+        channels={}, channel_configs={"whatsapp": {"webhook_secret": "s"}},
         broker_url="memory://", backend_url="cache+memory://",
         media_root=str(tmp_path),
         storage=SqliteStorage(str(tmp_path / "chat.db")))
