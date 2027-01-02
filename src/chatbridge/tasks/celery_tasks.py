@@ -197,6 +197,9 @@ class _SendTask(_ChatbridgeTask):
                           channel_name)
             self.retry_later(exc)
         if storage is not None and external_id:
+            if result:
+                storage.update_external_id(external_id, result)
+                external_id = result
             storage.set_status(external_id, "sent")
         if self.state.metrics:
             self.state.metrics.incr("outgoing_sent")

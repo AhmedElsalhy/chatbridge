@@ -126,6 +126,12 @@ class SqliteStorage:
         self.db.commit()
         return cursor.rowcount == 1
 
+    def update_external_id(self, old, new):
+        self.db.execute(
+            "UPDATE messages SET external_id = ? WHERE external_id = ?",
+            (new, old))
+        self.db.commit()
+
     def save_reaction(self, reaction):
         if not reaction.emoji:
             self.db.execute(

@@ -106,6 +106,12 @@ class PostgresStorage:
             MessageModel.set_status(session, external_id, status)
             session.commit()
 
+    def update_external_id(self, old: str, new: str) -> None:
+        """Replace our generated id with the provider's message id."""
+        with self._sessions() as session:
+            MessageModel.update_external_id(session, old, new)
+            session.commit()
+
     def save_reaction(self, reaction: Reaction) -> None:
         """Store or remove (emoji None) one actor's reaction."""
         with self._sessions() as session:

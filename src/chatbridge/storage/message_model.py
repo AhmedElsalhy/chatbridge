@@ -64,6 +64,17 @@ class MessageModel:
                     status_updated_at=datetime.now(timezone.utc)))
 
     @staticmethod
+    def update_external_id(session: Session, old: str, new: str) -> None:
+        """Replace our generated id with the provider's message id,
+        so reactions can target the message the provider knows."""
+        if old == new:
+            return
+        session.execute(
+            update(MessageRow)
+            .where(MessageRow.external_id == old)
+            .values(external_id=new))
+
+    @staticmethod
     def set_media_path(session: Session, external_id: str,
                        media_path: str,
                        media_mime: str | None = None) -> None:
