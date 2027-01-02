@@ -55,13 +55,17 @@ class WhatsAppWAHA(ChannelAdapter):
 
     def __init__(self, base_url: str, session: str, api_key: str,
                  webhook_secret: str | None = None,
-                 timeout: int = 30) -> None:
+                 timeout: int = 30,
+                 media_hosts: list[str] | None = None) -> None:
         """Store the WAHA connection and webhook settings."""
         self._base = base_url.rstrip("/")
         self._session = session
         self._api_key = api_key
         self._secret = webhook_secret
         self._timeout = timeout
+        # Extra hostnames WAHA may serve media from (e.g. it
+        # reports localhost while you reach it as waha:3000).
+        self._media_hosts = set(media_hosts or [])
         self._lid_cache = TtlCache()
 
     # -- webhook ---------------------------------------------------------
@@ -127,8 +131,11 @@ class WhatsAppWAHA(ChannelAdapter):
         from urllib.parse import urlparse
         if not self._api_key:
             return {}
-        if url and urlparse(url).netloc != urlparse(self._base).netloc:
-            return {}
+        if url:
+            host = urlparse(url).netloc
+            allowed = {urlparse(self._base).netloc} | self._media_hosts
+            if host not in allowed:
+                return {}
         return {"X-Api-Key": self._api_key}
 
     def parse_webhook(self, payload: dict) -> list[Message]:

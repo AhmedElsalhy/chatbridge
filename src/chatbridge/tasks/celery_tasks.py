@@ -22,6 +22,7 @@ from dataclasses import asdict, dataclass
 from typing import Any, Callable
 
 from celery import Celery, Task
+from celery.exceptions import Ignore
 from celery.schedules import crontab
 from celery.signals import worker_process_init
 from kombu import Exchange, Queue
@@ -274,7 +275,10 @@ class _SendTask(_ChatbridgeTask):
             if wait <= 0:
                 return
             if waited + wait > 10:
-                raise self.retry(countdown=wait, max_retries=100)
+                self.apply_async(args=self.request.args,
+                             kwargs=self.request.kwargs,
+                             countdown=wait)
+                raise Ignore()
             time.sleep(wait)
             waited += wait
 
@@ -490,7 +494,7 @@ class RecoverStuckTask(_ChatbridgeTask):
                     message.channel.value, customer,
                     None, message.text.split(":", 1)[1],
                     message.external_id)
-            elif message.type.value == "voice" and message.media \
+            elif message.type.value == "audio" and message.media \
                     and message.media.local_path:
                 import os
                 self.app.tasks["chatbridge.send_voice"].delay(

@@ -32,3 +32,12 @@ def test_outgoing_echo_no_hook_no_duplicate(tmp_path):
     assert handler._store_and_announce(
         msg("wa-555", Direction.INCOMING)) is True
     assert len(seen) == 1
+
+
+def test_pending_own_send_is_recoverable_phone_echo_is_not(tmp_path):
+    storage = PostgresStorage(f"sqlite:///{tmp_path}/t.db")
+    storage.save_message(msg("out-9", Direction.OUTGOING))
+    storage.save_message(msg("wa-phone", Direction.OUTGOING))
+    stuck = storage.list_stuck_outgoing(older_than_seconds=-1)
+    ids = [s.message.external_id for s in stuck]
+    assert ids == ["out-9"]

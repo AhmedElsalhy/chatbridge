@@ -29,27 +29,30 @@ class EventModel:
 
     @staticmethod
     def claim(session, event_id: int, max_attempts: int) -> str | None:
-        """Claim one pending event for a delivery attempt.
+        """Atomically claim one event for a delivery attempt.
 
-        Returns the payload, or None when the event is already
-        delivered/failed or out of attempts (then it is failed)."""
+        The UPDATE only matches a pending event, or a processing
+        one whose claim went stale, so two workers cannot both
+        win. Returns the payload, or None when not claimable."""
+        now = datetime.now(timezone.utc)
+        stale = now - timedelta(seconds=600)
+        result = session.execute(
+            update(EventRow)
+            .where(EventRow.id == event_id,
+                   EventRow.attempts < max_attempts,
+                   (EventRow.status == "pending")
+                   | ((EventRow.status == "processing")
+                      & (EventRow.claimed_at < stale)))
+            .values(status="processing", claimed_at=now,
+                    attempts=EventRow.attempts + 1))
+        if result.rowcount != 1:
+            row = session.get(EventRow, event_id)
+            if (row is not None and row.status in ("pending", "processing")
+                    and row.attempts >= max_attempts):
+                row.status = "failed"
+            return None
         row = session.get(EventRow, event_id)
-        if row is None or row.status not in ("pending", "processing"):
-            return None
-        if row.status == "processing" and row.claimed_at is not None:
-            claimed = row.claimed_at
-            if claimed.tzinfo is None:
-                claimed = claimed.replace(tzinfo=timezone.utc)
-            if datetime.now(timezone.utc) - claimed < timedelta(
-                    seconds=600):
-                return None  # another worker is delivering it
-        if row.attempts >= max_attempts:
-            row.status = "failed"
-            return None
-        row.attempts += 1
-        row.status = "processing"
-        row.claimed_at = datetime.now(timezone.utc)
-        return row.payload
+        return row.payload if row else None
 
     @staticmethod
     def mark_delivered(session, event_id: int) -> None:

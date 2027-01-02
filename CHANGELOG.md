@@ -6,6 +6,22 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.5.1] - 2027-01-02
+
+### Fixed
+- Pending own sends are recoverable (status timestamp is set
+  on save); phone-sent echoes store as sent and are never
+  resent by recovery.
+- Voice recovery routes by the stored audio type.
+- Outbox event claim is a single atomic UPDATE.
+- Rate-limit deferrals requeue without consuming the retry
+  budget.
+- pytest collects only tests/, not examples/.
+
+### Added
+- WhatsApp media_hosts setting for WAHA deployments that serve
+  media from a different hostname than base_url.
+
 ## [0.5.0] - 2027-01-02
 
 ### Added

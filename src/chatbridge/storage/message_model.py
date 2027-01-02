@@ -33,6 +33,11 @@ class MessageModel:
     @staticmethod
     def add(session: Session, message: Message, customer_id: int) -> None:
         """Add a message row for an existing customer."""
+        # Our own sends carry a stable out- id and start pending;
+        # an outgoing echo from the phone is already sent and must
+        # never be recovered and resent to the customer.
+        own_send = (message.direction == Direction.OUTGOING
+                    and message.external_id.startswith("out-"))
         session.add(MessageRow(
             channel=message.channel.value,
             external_id=message.external_id, customer_id=customer_id,
@@ -40,6 +45,8 @@ class MessageModel:
             text=message.text,
             media_path=message.media.local_path if message.media else None,
             media_mime=message.media.mime_type if message.media else None,
+            status="pending" if own_send else "sent",
+            status_updated_at=datetime.now(timezone.utc),
             timestamp=message.timestamp))
 
     @staticmethod
