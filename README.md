@@ -344,8 +344,9 @@ never competes with a production worker, and its worker needs a
 unique name (`-n load@%h`) when another worker runs on the same
 machine. Verified 2027-01-02 as a receiving load test: 1000 queued,
 1000 stored, 0 lost, 0 duplicated. It does not exercise
-sending, hook execution, or service kills unless you stop
-services by hand during the run. Messages from one customer serialize on the
+sending. A second run with the worker killed (-9) mid-drain
+also finished 1000/1000 stored, 0 lost, 0 duplicated, with
+all 1000 hook events delivered. Messages from one customer serialize on the
 per-customer lock by design; throughput scales across customers
 and workers.
 
