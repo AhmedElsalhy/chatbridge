@@ -3,10 +3,25 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "chatbridge"
+name = "chatbridge-kit"
 dynamic = ["version"]
 description = "Reusable multi-channel messaging toolkit: WhatsApp (WAHA) and Messenger (Meta) behind one clean interface, with Celery task queue."
+readme = "README.md"
 requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Ahmed Salem" }]
+keywords = ["whatsapp", "messenger", "waha", "celery", "chatbot", "webhooks", "messaging"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Communications :: Chat",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+]
 dependencies = ["requests>=2.32"]
 
 [project.optional-dependencies]
@@ -14,6 +29,11 @@ celery = ["celery>=5.4", "redis>=5.0"]
 postgres = ["SQLAlchemy>=2.0", "psycopg2-binary>=2.9"]
 flask = ["flask>=3.0"]
 fastapi = ["fastapi>=0.115"]
+
+[project.urls]
+Homepage = "https://github.com/AhmedElsalhy/chatbridge"
+Repository = "https://github.com/AhmedElsalhy/chatbridge"
+Changelog = "https://github.com/AhmedElsalhy/chatbridge/blob/main/CHANGELOG.md"
 
 [tool.setuptools.packages.find]
 where = ["src"]
