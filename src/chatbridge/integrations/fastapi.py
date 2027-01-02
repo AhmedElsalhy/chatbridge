@@ -17,6 +17,8 @@ def chatbridge_router(kit) -> APIRouter:
     async def whatsapp_webhook(request: Request):
         """Receive a WhatsApp webhook and queue it for processing."""
         body = await request.body()
+        if len(body) > kit.max_webhook_bytes:
+            raise HTTPException(status_code=413)
         if not kit.handle_webhook(
                 "whatsapp", await request.json(), body,
                 request.headers.get("x-webhook-hmac")):
@@ -37,6 +39,8 @@ def chatbridge_router(kit) -> APIRouter:
     async def messenger_webhook(request: Request):
         """Receive a Messenger webhook and queue it for processing."""
         body = await request.body()
+        if len(body) > kit.max_webhook_bytes:
+            raise HTTPException(status_code=413)
         if not kit.handle_webhook(
                 "messenger", await request.json(), body,
                 request.headers.get("x-hub-signature-256")):

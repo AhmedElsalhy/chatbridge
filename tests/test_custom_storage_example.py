@@ -111,6 +111,12 @@ class SqliteStorage:
     def reset_stuck_outgoing(self, external_id, older_than_seconds):
         return False
 
+    def set_media_path(self, external_id, media_path, media_mime=None):
+        self.db.execute(
+            "UPDATE messages SET media_path = ? WHERE external_id = ?",
+            (media_path, external_id))
+        self.db.commit()
+
     def set_status(self, external_id, status):
         self.db.execute(
             "UPDATE messages SET status = ? WHERE external_id = ?",

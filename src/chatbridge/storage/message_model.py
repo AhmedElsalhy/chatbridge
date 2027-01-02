@@ -64,6 +64,19 @@ class MessageModel:
                     status_updated_at=datetime.now(timezone.utc)))
 
     @staticmethod
+    def set_media_path(session: Session, external_id: str,
+                       media_path: str,
+                       media_mime: str | None = None) -> None:
+        """Update where a message's media file lives."""
+        values = {"media_path": media_path}
+        if media_mime:
+            values["media_mime"] = media_mime
+        session.execute(
+            update(MessageRow)
+            .where(MessageRow.external_id == external_id)
+            .values(**values))
+
+    @staticmethod
     def latest_activity():
         """Subquery: each customer's most recent message time."""
         return (select(MessageRow.customer_id,

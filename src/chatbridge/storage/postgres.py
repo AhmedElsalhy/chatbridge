@@ -102,6 +102,14 @@ class PostgresStorage:
             MessageModel.set_status(session, external_id, status)
             session.commit()
 
+    def set_media_path(self, external_id: str, media_path: str,
+                       media_mime: str | None = None) -> None:
+        """Point a stored message at its downloaded/converted file."""
+        with self._sessions() as session:
+            MessageModel.set_media_path(session, external_id, media_path,
+                                        media_mime)
+            session.commit()
+
     # --- Reading -------------------------------------------------
 
     def list_conversations(self, limit: int = 50,

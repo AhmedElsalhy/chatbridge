@@ -41,14 +41,20 @@ class MessageHandler:
 
     def __init__(self, adapters: dict[str, ChannelAdapter],
                  storage: Storage, media_store=None,
-                 lock: CustomerLock | None = None, metrics=None) -> None:
-        """Store adapters, storage, media store, lock, and metrics."""
+                 lock: CustomerLock | None = None, metrics=None,
+                 download_inline: bool = True) -> None:
+        """Store adapters, storage, media store, lock, and metrics.
+
+        With download_inline=False the message is stored first and
+        its media URL stays on the returned message, so the caller
+        can download it in a separate task."""
         self._adapters = adapters
         self._storage = storage
         self._media_store = media_store
         self._lock = lock or _Unlocked()
         self._metrics = metrics or _NoMetrics()
         self._hooks: list[MessageHook] = []
+        self._download_inline = download_inline
 
     def on_message(self, hook: MessageHook) -> MessageHook:
         """Register a callback for each newly stored message."""
@@ -93,7 +99,8 @@ class MessageHandler:
                 continue
             # Download outside the lock: a large file must not block
             # the same customer's other messages while it downloads.
-            message = self._download_media(message, adapter)
+            if self._download_inline:
+                message = self._download_media(message, adapter)
             if self._store_and_announce(message):
                 stored.append(message)
         return stored

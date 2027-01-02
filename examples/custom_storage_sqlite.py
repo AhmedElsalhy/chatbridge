@@ -120,6 +120,12 @@ class SqliteStorage:
         self.db.commit()
         return cursor.rowcount == 1
 
+    def set_media_path(self, external_id, media_path, media_mime=None):
+        self.db.execute(
+            "UPDATE messages SET media_path = ? WHERE external_id = ?",
+            (media_path, external_id))
+        self.db.commit()
+
     def set_status(self, external_id, status):
         self.db.execute(
             "UPDATE messages SET status = ?,"

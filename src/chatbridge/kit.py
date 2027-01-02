@@ -43,7 +43,8 @@ class ChatBridge:
                  flower_username: str | None = None,
                  flower_password: str | None = None,
                  pool_size: int = 5,
-                 max_overflow: int = 10) -> None:
+                 max_overflow: int = 10,
+                 max_webhook_bytes: int = 1024 * 1024) -> None:
         """storage: bring your own database by implementing the
         Storage protocol; omit it and the bundled PostgreSQL storage
         is built from database_url. celery_options overrides any
@@ -72,9 +73,11 @@ class ChatBridge:
         self._queue_name = options.get("queue_name", "chatbridge")
         lock, self.metrics_service, rate_limiter = \
             self._build_redis_services(backend_url, options)
+        self.max_webhook_bytes = max_webhook_bytes
         self.handler = MessageHandler(channels, self.storage,
                                       media_store=self.media, lock=lock,
-                                      metrics=self.metrics_service)
+                                      metrics=self.metrics_service,
+                                      download_inline=False)
         self.celery = make_celery(broker_url, backend_url,
                                   media_root=str(media_root),
                                   media_retention_days=media_retention_days,
@@ -246,25 +249,25 @@ class ChatBridge:
 
     def send_voice(self, customer: Customer, file_data: bytes,
                    filename: str, mime_type: str | None = None):
-        """Convert a browser recording for the channel, store it as an
-        outgoing audio message, then queue the send.
+        """Store a browser recording and queue its send.
 
-        WhatsApp gets OGG/Opus, Messenger gets MP3. Requires FFmpeg.
-        Returns the Celery AsyncResult."""
+        Conversion for the channel (WhatsApp OGG/Opus, Messenger
+        MP3, FFmpeg required) runs in the worker, so this returns
+        immediately with the Celery AsyncResult."""
+        import mimetypes
         import uuid
-        attachment = create_voice_attachment(
-            file_data, filename, mime_type, customer.channel)
         outgoing = self.media_root / "outgoing"
         outgoing.mkdir(parents=True, exist_ok=True)
-        path = outgoing / f"{uuid.uuid4()}-{attachment.filename}"
-        path.write_bytes(attachment.content)
+        path = outgoing / f"{uuid.uuid4()}-{Path(filename).name}"
+        path.write_bytes(file_data)
         media = Media(type=MessageType.AUDIO,
-                      mime_type=attachment.mime_type,
-                      filename=attachment.filename,
+                      mime_type=mime_type or mimetypes.guess_type(
+                          filename)[0],
+                      filename=Path(filename).name,
                       local_path=str(path))
         external_id = self._store_outgoing(customer, MessageType.AUDIO,
                                            media=media)
         name = customer.channel.value
-        return self.celery.chatbridge_send_media.delay(
+        return self.celery.chatbridge_send_voice.delay(
             name, self._configs[name], customer_payload(customer),
-            str(path), None, external_id)
+            str(path), Path(filename).name, mime_type, external_id)

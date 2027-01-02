@@ -67,6 +67,7 @@ class _State:
     rate_limiter: Any = None
     rate_limits: dict = None
     channel_configs: dict = None
+    media_root: str = "media"
     broker_url: str = ""
     dead_queue: str | None = None
     stuck_after: int = 300
@@ -143,6 +144,15 @@ class ProcessWebhookTask(_ChatbridgeTask):
             log.exception("Queued webhook failed on %s; retrying",
                           channel_name)
             self.retry_later(exc)
+        for message in stored:
+            media = message.media
+            if media and media.url and not media.local_path:
+                self.app.tasks["chatbridge.download_media"].delay(
+                    channel_name,
+                    (self.state.channel_configs or {}).get(
+                        channel_name, {}),
+                    message.external_id, media.url,
+                    media.filename or "file")
         return len(stored)
 
 
@@ -243,6 +253,76 @@ class SendMediaTask(_SendTask):
                                                      caption))
 
 
+class DownloadMediaTask(_ChatbridgeTask):
+    """Download one incoming media file after its message is stored.
+
+    Separate from process_webhook so a large file cannot block the
+    incoming queue; the stored row is pointed at the file when the
+    download lands."""
+
+    name = "chatbridge.download_media"
+
+    def run(self, channel_name: str, adapter_config: dict,
+            external_id: str, url: str, filename: str) -> str:
+        """Fetch the media URL and record its local path."""
+        import requests
+
+        adapter = build_adapter(channel_name, adapter_config)
+        try:
+            response = requests.get(url, timeout=60,
+                                    headers=adapter.media_headers())
+            response.raise_for_status()
+        except requests.HTTPError as exc:
+            status = exc.response.status_code if exc.response else 0
+            if 400 <= status < 500 and status not in (408, 429):
+                log.error("Media for %s gone (%s); not retrying",
+                          external_id, status)
+                self._dead_letter(exc)
+                return ""
+            self.retry_later(exc)
+        except Exception as exc:
+            self.retry_later(exc)
+        local_path = LocalMediaStore(self.state.media_root).save(
+            filename, response.content)
+        if self.state.storage is not None:
+            self.state.storage.set_media_path(external_id, local_path)
+        return local_path
+
+
+class SendVoiceTask(_SendTask):
+    """Convert a voice recording in the worker, then send it.
+
+    Conversion (FFmpeg) used to run in the web process and delay
+    the send response; the raw recording is stored first and this
+    task converts it for the channel."""
+
+    name = "chatbridge.send_voice"
+
+    def run(self, channel_name: str, adapter_config: dict,
+            customer: dict, file_path: str, filename: str,
+            mime_type: str | None = None,
+            external_id: str | None = None) -> str:
+        """Convert the recording for the channel and send it."""
+        def convert_and_send(adapter, cust):
+            from pathlib import Path
+
+            from ..services.voice import create_voice_attachment
+
+            raw = Path(file_path)
+            attachment = create_voice_attachment(
+                raw.read_bytes(), filename, mime_type, cust.channel)
+            converted = raw.with_name(
+                f"{raw.stem}-{attachment.filename}")
+            converted.write_bytes(attachment.content)
+            if self.state.storage is not None and external_id:
+                self.state.storage.set_media_path(
+                    external_id, str(converted), attachment.mime_type)
+            return adapter.send_media(cust, converted)
+
+        return self._send(channel_name, adapter_config, customer,
+                          external_id, convert_and_send)
+
+
 # --- Maintenance ---------------------------------------------------
 
 
@@ -303,7 +383,8 @@ class RecoverStuckTask(_ChatbridgeTask):
 
 
 _TASK_CLASSES = (ProcessWebhookTask, SendTextTask, SendMediaTask,
-                 CleanupMediaTask, RecoverStuckTask)
+                 DownloadMediaTask, SendVoiceTask, CleanupMediaTask,
+                 RecoverStuckTask)
 
 
 # --- App factory ---------------------------------------------------
@@ -365,6 +446,8 @@ def make_celery(broker_url: str, backend_url: str,
             "chatbridge.process_webhook": {"queue": incoming_queue},
             "chatbridge.send_text": {"queue": outgoing_queue},
             "chatbridge.send_media": {"queue": outgoing_queue},
+            "chatbridge.send_voice": {"queue": outgoing_queue},
+            "chatbridge.download_media": {"queue": incoming_queue},
             "chatbridge.cleanup_media": {"queue": outgoing_queue},
             "chatbridge.recover_stuck": {"queue": outgoing_queue},
         },
@@ -393,6 +476,7 @@ def make_celery(broker_url: str, backend_url: str,
         rate_limits={channel: parse_rate(rate)
                      for channel, rate in (rate_limits or {}).items()},
         channel_configs=channel_configs or {},
+        media_root=media_root or "media",
         broker_url=broker_url,
         dead_queue=f"{queue_name}.dead" if dead_letter else None,
         stuck_after=stuck_after,
@@ -411,4 +495,5 @@ def make_celery(broker_url: str, backend_url: str,
     app.chatbridge_process_webhook = app.tasks["chatbridge.process_webhook"]
     app.chatbridge_send_text = app.tasks["chatbridge.send_text"]
     app.chatbridge_send_media = app.tasks["chatbridge.send_media"]
+    app.chatbridge_send_voice = app.tasks["chatbridge.send_voice"]
     return app

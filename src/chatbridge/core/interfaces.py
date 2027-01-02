@@ -83,6 +83,11 @@ class Storage(Protocol):
         """Record an outgoing message's delivery status."""
         ...
 
+    def set_media_path(self, external_id: str, media_path: str,
+                       media_mime: str | None = None) -> None:
+        """Point a stored message at its downloaded/converted file."""
+        ...
+
     def list_stuck_outgoing(self, older_than_seconds: int) -> list[StoredMessage]:
         """Outgoing messages stuck in sending past the given age."""
         ...

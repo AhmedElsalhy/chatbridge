@@ -16,6 +16,7 @@ your project is baked into the package.
 | `celery_options` | `None` | Any tuning knob below |
 | `flower_username` / `flower_password` | `None` | Flower basic-auth credentials |
 | `pool_size` / `max_overflow` | `5` / `10` | Database connection pool per process |
+| `max_webhook_bytes` | `1048576` | Largest webhook body accepted (413 beyond) |
 
 ## Celery tuning
 

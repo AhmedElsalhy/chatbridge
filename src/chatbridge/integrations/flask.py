@@ -17,6 +17,8 @@ def chatbridge_blueprint(kit) -> Blueprint:
         """Receive a WhatsApp webhook and queue it for processing."""
         signature = request.headers.get("X-Webhook-Hmac")
         body = request.get_data(cache=True)
+        if len(body) > kit.max_webhook_bytes:
+            abort(413)
         if not kit.handle_webhook("whatsapp", request.get_json(force=True),
                                   body, signature):
             abort(403)
@@ -37,6 +39,8 @@ def chatbridge_blueprint(kit) -> Blueprint:
         """Receive a Messenger webhook and queue it for processing."""
         signature = request.headers.get("X-Hub-Signature-256")
         body = request.get_data(cache=True)
+        if len(body) > kit.max_webhook_bytes:
+            abort(413)
         if not kit.handle_webhook("messenger",
                                   request.get_json(force=True),
                                   body, signature):
