@@ -11,6 +11,10 @@ real WhatsApp and Messenger traffic: incoming and outgoing text,
 photos, files, and voice notes on both channels.
 
 📚 **Documentation:** https://ahmedelsalhy.github.io/chatbridge/
+📦 **PyPI:** https://pypi.org/project/chatbridge-kit/
+
+[![PyPI version](https://img.shields.io/pypi/v/chatbridge-kit.svg)](https://pypi.org/project/chatbridge-kit/)
+[![Python versions](https://img.shields.io/pypi/pyversions/chatbridge-kit.svg)](https://pypi.org/project/chatbridge-kit/)
 
 ## Design
 
