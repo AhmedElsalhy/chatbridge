@@ -24,7 +24,7 @@ from typing import Any, Callable
 from celery import Celery, Task
 from celery.schedules import crontab
 from celery.signals import worker_process_init
-from kombu import Queue
+from kombu import Exchange, Queue
 
 from ..channels.messenger import MessengerMeta
 from ..channels.whatsapp import WhatsAppWAHA
@@ -342,7 +342,12 @@ def make_celery(broker_url: str, backend_url: str,
         task_default_queue=outgoing_queue,
         # One worker consumes both queues; split with -Q to scale
         # incoming and outgoing separately.
-        task_queues=(Queue(incoming_queue), Queue(outgoing_queue)),
+        task_queues=(
+            Queue(incoming_queue, Exchange(incoming_queue),
+                  routing_key=incoming_queue),
+            Queue(outgoing_queue, Exchange(outgoing_queue),
+                  routing_key=outgoing_queue),
+        ),
         task_routes={
             "chatbridge.process_webhook": {"queue": incoming_queue},
             "chatbridge.send_text": {"queue": outgoing_queue},

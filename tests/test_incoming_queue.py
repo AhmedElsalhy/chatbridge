@@ -147,3 +147,18 @@ def test_kit_builds_redis_lock_from_backend(tmp_path):
         backend_url="",
         media_root=tmp_path / "media")
     assert isinstance(kit2.handler._lock, NullCustomerLock)
+
+
+def test_queues_have_separate_exchanges_and_routing_keys():
+    """Incoming and outgoing must not share an exchange/routing key."""
+    from chatbridge.tasks.celery_tasks import make_celery
+
+    app = make_celery("amqp://guest:guest@localhost//",
+                      "redis://localhost:6379/0")
+    queues = app.amqp.queues
+    incoming = queues["chatbridge.incoming"]
+    outgoing = queues["chatbridge.outgoing"]
+    assert incoming.exchange.name == "chatbridge.incoming"
+    assert incoming.routing_key == "chatbridge.incoming"
+    assert outgoing.exchange.name == "chatbridge.outgoing"
+    assert outgoing.routing_key == "chatbridge.outgoing"
