@@ -22,12 +22,16 @@ from .reaction_model import ReactionModel
 from .schemas.base import Base
 from .schemas.customer import CustomerRow
 from .schemas.event import EventRow
+from .schemas.meta import MetaRow
 from .schemas.message import MessageRow
 from .schemas.reaction import ReactionRow
 
 # The table rows are also importable from this module.
 __all__ = ["PostgresStorage", "Base", "CustomerRow", "MessageRow",
-           "ReactionRow", "EventRow"]
+           "ReactionRow", "EventRow", "MetaRow"]
+
+
+SCHEMA_VERSION = 1
 
 
 class PostgresStorage:
@@ -48,6 +52,7 @@ class PostgresStorage:
         if create_tables:
             Base.metadata.create_all(self._engine)
             self._migrate()
+            self._stamp_schema_version()
 
     def _migrate(self) -> None:
         """Add any package columns missing from an existing table."""
@@ -73,6 +78,30 @@ class PostgresStorage:
                 "CREATE INDEX IF NOT EXISTS "
                 "ix_chatbridge_messages_status_time "
                 "ON chatbridge_messages (status, status_updated_at)"))
+
+    def _stamp_schema_version(self) -> None:
+        """Record the schema version this code expects.
+
+        Migrations run in order against this number, so an old
+        database upgrades step by step instead of by guessing
+        which columns happen to exist."""
+        with self._sessions() as session:
+            row = session.get(MetaRow, "schema_version")
+            if row is None:
+                session.add(MetaRow(key="schema_version",
+                                    value=str(SCHEMA_VERSION)))
+            elif int(row.value) < SCHEMA_VERSION:
+                row.value = str(SCHEMA_VERSION)
+            session.commit()
+
+    def schema_version(self) -> int | None:
+        """The schema version recorded in this database."""
+        try:
+            with self._sessions() as session:
+                row = session.get(MetaRow, "schema_version")
+                return int(row.value) if row else None
+        except Exception:
+            return None
 
     # --- Writing ---------------------------------------------------
 

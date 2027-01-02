@@ -12,6 +12,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Transactional outbox (`chatbridge_events`): incoming hook
   delivery is at-least-once and survives worker crashes; Beat
   recovers stale pending events.
+- Task latency percentiles (p50/p95/p99) in `metrics()`, and an
+  explicit `schema_version` recorded in `chatbridge_meta` and
+  reported by `health()`.
 
 ### Added
 

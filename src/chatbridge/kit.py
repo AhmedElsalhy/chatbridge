@@ -152,6 +152,7 @@ class ChatBridge:
     def metrics(self) -> dict:
         """Operational counters plus current queue depths."""
         return {"counters": self.metrics_service.snapshot(),
+                "latency": self.metrics_service.percentiles(),
                 "queues": self._queue_depths()}
 
     def health(self) -> dict:
@@ -163,8 +164,10 @@ class ChatBridge:
             workers = len(replies or {})
         except Exception:
             workers = None
+        version = getattr(self.storage, "schema_version", None)
         return {
             "database": ping() if ping else None,
+            "schema_version": version() if version else None,
             "redis": self.metrics_service.ping(),
             "queues": self._queue_depths(),
             "workers": workers,

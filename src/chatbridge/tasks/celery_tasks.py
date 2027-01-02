@@ -78,6 +78,18 @@ class _State:
 class _ChatbridgeTask(Task):
     """Base task: shared state access and retry policy."""
 
+    def __call__(self, *args, **kwargs):
+        """Time every task run into the metrics percentiles."""
+        import time
+        start = time.perf_counter()
+        try:
+            return super().__call__(*args, **kwargs)
+        finally:
+            metrics = getattr(self.state, "metrics", None)
+            if metrics is not None:
+                metrics.record_duration(
+                    (time.perf_counter() - start) * 1000)
+
     @property
     def state(self) -> _State:
         """The owning ChatBridge instance's state."""
