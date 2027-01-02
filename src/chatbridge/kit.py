@@ -234,40 +234,64 @@ class ChatBridge:
 
     def _store_outgoing(self, customer: Customer, message_type,
                         text: str | None = None,
-                        media: Media | None = None) -> str:
-        """Store an outgoing message as pending; return its id.
+                        media: Media | None = None,
+                        idempotency_key: str | None = None,
+                        ) -> tuple[str, bool]:
+        """Store an outgoing message as pending.
 
-        The row exists before the send is queued, so the worker can
-        claim it atomically and a redelivered task cannot send twice."""
+        Returns (external_id, created). The row exists before the
+        send is queued, so the worker can claim it atomically and
+        a redelivered task cannot send twice. With an
+        idempotency_key, a repeated call for the same customer
+        returns the first message with created=False, so the
+        caller queues nothing new."""
+        import hashlib
         import uuid
-        external_id = f"out-{uuid.uuid4()}"
-        self.storage.save_message(Message(
+        if idempotency_key:
+            digest = hashlib.sha256(
+                f"{customer.channel.value}:{customer.external_id}:"
+                f"{idempotency_key}".encode()).hexdigest()[:32]
+            external_id = f"out-{digest}"
+        else:
+            external_id = f"out-{uuid.uuid4()}"
+        created = self.storage.save_message(Message(
             channel=customer.channel, external_id=external_id,
             customer=customer, direction=Direction.OUTGOING,
             type=message_type, text=text, media=media))
-        return external_id
+        return external_id, created
 
-    def send_text(self, customer: Customer, text: str):
+    def send_text(self, customer: Customer, text: str,
+                  idempotency_key: str | None = None):
         """Store the outgoing message, then queue the send.
 
-        Returns the Celery AsyncResult."""
-        external_id = self._store_outgoing(customer, MessageType.TEXT,
-                                           text=text)
+        Returns the Celery AsyncResult, or None when
+        idempotency_key repeats an earlier send."""
+        external_id, created = self._store_outgoing(
+            customer, MessageType.TEXT, text=text,
+            idempotency_key=idempotency_key)
+        if not created:
+            return None
         name = customer.channel.value
         return self.celery.chatbridge_send_text.delay(
             name, self._configs[name], customer_payload(customer), text,
             external_id)
 
     def send_media(self, customer: Customer, file_path: str | Path,
-                   caption: str | None = None):
-        """Store the outgoing media message, then queue the send."""
+                   caption: str | None = None,
+                   idempotency_key: str | None = None):
+        """Store the outgoing media message, then queue the send.
+
+        Returns None when idempotency_key repeats an earlier send."""
         import mimetypes
         mime, _ = mimetypes.guess_type(str(file_path))
         media = Media(type=MessageType.DOCUMENT, mime_type=mime,
                       filename=Path(file_path).name,
                       local_path=str(file_path))
-        external_id = self._store_outgoing(customer, MessageType.DOCUMENT,
-                                           text=caption, media=media)
+        external_id, created = self._store_outgoing(
+            customer, MessageType.DOCUMENT, text=caption, media=media,
+            idempotency_key=idempotency_key)
+        if not created:
+            return None
         name = customer.channel.value
         return self.celery.chatbridge_send_media.delay(
             name, self._configs[name], customer_payload(customer),
@@ -275,11 +299,13 @@ class ChatBridge:
 
     def send_sticker(self, customer: Customer,
                      file_path: str | Path | None = None,
-                     sticker_id: str | None = None):
+                     sticker_id: str | None = None,
+                     idempotency_key: str | None = None):
         """Store the outgoing sticker, then queue the send.
 
         WhatsApp: pass a WebP file_path. Messenger: pass a
-        sticker_id from Meta's free sticker packs."""
+        sticker_id from Meta's free sticker packs. Returns None
+        when idempotency_key repeats an earlier send."""
         import mimetypes
         media = None
         if file_path is not None:
@@ -288,9 +314,12 @@ class ChatBridge:
                 mime_type=mimetypes.guess_type(str(file_path))[0],
                 filename=Path(file_path).name,
                 local_path=str(file_path))
-        external_id = self._store_outgoing(
+        external_id, created = self._store_outgoing(
             customer, MessageType.STICKER, media=media,
-            text=f"sticker:{sticker_id}" if sticker_id else None)
+            text=f"sticker:{sticker_id}" if sticker_id else None,
+            idempotency_key=idempotency_key)
+        if not created:
+            return None
         name = customer.channel.value
         return self.celery.chatbridge_send_sticker.delay(
             name, self._configs[name], customer_payload(customer),
@@ -310,7 +339,8 @@ class ChatBridge:
             message_external_id, emoji)
 
     def send_voice(self, customer: Customer, file_data: bytes,
-                   filename: str, mime_type: str | None = None):
+                   filename: str, mime_type: str | None = None,
+                   idempotency_key: str | None = None):
         """Store a browser recording and queue its send.
 
         Conversion for the channel (WhatsApp OGG/Opus, Messenger
@@ -327,8 +357,12 @@ class ChatBridge:
                           filename)[0],
                       filename=Path(filename).name,
                       local_path=str(path))
-        external_id = self._store_outgoing(customer, MessageType.AUDIO,
-                                           media=media)
+        external_id, created = self._store_outgoing(
+            customer, MessageType.AUDIO, media=media,
+            idempotency_key=idempotency_key)
+        if not created:
+            path.unlink(missing_ok=True)
+            return None
         name = customer.channel.value
         return self.celery.chatbridge_send_voice.delay(
             name, self._configs[name], customer_payload(customer),

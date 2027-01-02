@@ -294,6 +294,18 @@ Redis. `on_message` still fires per message as before.
 > arrival order, together with the `customer` they belong to.
 
 
+## Idempotency keys
+
+Every send method accepts `idempotency_key`. Repeating a call
+with the same key for the same customer queues nothing new and
+returns `None`, so a retried request in your project cannot send
+the message twice:
+
+```python
+chatbridge.send_text(customer, "Your order shipped",
+                     idempotency_key=f"order-{order.id}-shipped")
+```
+
 ## Tests
 
 ```bash

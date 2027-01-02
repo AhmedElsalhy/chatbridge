@@ -8,7 +8,7 @@
 | `on_messages(hook)` | Debounced batch callback `(customer, messages)` |
 | `on_reaction(hook)` | Register a callback for each incoming reaction |
 | `handle_webhook(channel, payload, body, signature)` | Verify, filter, and queue one webhook; `False` on bad signature |
-| `send_text(customer, text)` | Queue an outgoing text message |
+| `send_text(customer, text, idempotency_key=None)` | Queue an outgoing text message; a repeated key returns `None` and queues nothing |
 | `send_media(customer, path, caption=None)` | Queue an outgoing file/photo |
 | `send_voice(customer, data, filename, mime)` | Convert and queue a voice note |
 | `send_sticker(customer, file_path=None, sticker_id=None)` | Queue a sticker (WebP on WhatsApp, id on Messenger) |

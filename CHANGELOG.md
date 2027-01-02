@@ -7,6 +7,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- `idempotency_key` on all send methods: a repeated key for the
+  same customer queues nothing new and returns `None`.
+
+### Added
 
 - Reactions on both channels: incoming reactions are stored
   (`chatbridge_reactions`, one emoji per actor per message) and
