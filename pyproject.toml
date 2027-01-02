@@ -33,6 +33,7 @@ dependencies = [
 [project.optional-dependencies]
 flask = ["flask>=3.0"]
 fastapi = ["fastapi>=0.115"]
+flower = ["flower>=2.0"]
 
 [project.urls]
 Homepage = "https://github.com/AhmedElsalhy/chatbridge"

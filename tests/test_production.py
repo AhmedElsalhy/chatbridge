@@ -135,3 +135,17 @@ def test_metrics_and_health_shape(tmp_path):
     health = kit.health()
     assert health["database"] is True
     assert health["redis"] is False  # no Redis backend configured
+
+
+def test_flower_settings_require_both_credentials():
+    """Flower basic auth needs username and password together."""
+    import pytest
+
+    from chatbridge.services.flower import flower_settings
+
+    settings = flower_settings("admin", "secret", port=5556)
+    assert settings["basic_auth"] == ["admin:secret"]
+    assert settings["port"] == 5556
+    assert "basic_auth" not in flower_settings(None, None)
+    with pytest.raises(ValueError):
+        flower_settings("admin", None)

@@ -39,7 +39,9 @@ class ChatBridge:
                  media_root: str | Path = "media",
                  media_retention_days: int = 30,
                  celery_options: dict | None = None,
-                 storage: Storage | None = None) -> None:
+                 storage: Storage | None = None,
+                 flower_username: str | None = None,
+                 flower_password: str | None = None) -> None:
         """storage: bring your own database by implementing the
         Storage protocol; omit it and the bundled PostgreSQL storage
         is built from database_url. celery_options overrides any
@@ -49,6 +51,8 @@ class ChatBridge:
         plus lock_url, lock_expire, lock_blocking_timeout for the
         per-customer Redis lock, rate_limits per channel (for example
         {"whatsapp": "10/s"}), dead_letter, and stuck_after."""
+        self._flower_username = flower_username
+        self._flower_password = flower_password
         self.channels = channels
         self._configs = channel_configs
         if storage is None:
@@ -143,6 +147,16 @@ class ChatBridge:
             "queues": self._queue_depths(),
             "workers": workers,
         }
+
+    def run_flower(self, port: int = 5555,
+                   address: str = "127.0.0.1") -> None:
+        """Start the Flower monitoring UI (blocking, own process).
+
+        Uses the flower_username/flower_password from setup as
+        HTTP basic auth. Requires the flower extra installed."""
+        from .services.flower import run_flower
+        run_flower(self.celery, self._flower_username,
+                   self._flower_password, port=port, address=address)
 
     # --- Read API ------------------------------------------------
 

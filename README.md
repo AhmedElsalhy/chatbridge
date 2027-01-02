@@ -188,6 +188,10 @@ knobs `lock_url` (default: the Redis backend URL), `lock_expire`
   it off), covering a worker that died after claiming a row. If the
   original send did reach the customer, the requeue duplicates it;
   that is the loss-versus-duplication trade-off the knob controls.
+- **Flower UI.** Install the `flower` extra, pass
+  `flower_username`/`flower_password` in the ChatBridge setup, and
+  run `chatbridge.run_flower()` as its own process (default
+  `127.0.0.1:5555`, HTTP basic auth with those credentials).
 - **Metrics and health.** `chatbridge.metrics()` returns Redis
   counters (stored, duplicate, sent, failed, dead-lettered,
   recovered) plus queue depths; `chatbridge.health()` reports
