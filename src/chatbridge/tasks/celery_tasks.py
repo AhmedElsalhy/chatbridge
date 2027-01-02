@@ -39,6 +39,24 @@ log = logging.getLogger(__name__)
 _ADAPTERS = {"whatsapp": WhatsAppWAHA, "messenger": MessengerMeta}
 
 
+MAX_MEDIA_BYTES = 25 * 1024 * 1024
+
+
+def _read_capped(response) -> bytes:
+    """Stream a download with a hard size cap.
+
+    A huge file must fail the task, not OOM-kill the worker into
+    a redelivery loop."""
+    chunks, total = [], 0
+    for chunk in response.iter_content(65536):
+        total += len(chunk)
+        if total > MAX_MEDIA_BYTES:
+            raise ValueError(
+                f"Media exceeds {MAX_MEDIA_BYTES} bytes; refusing")
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
 def adapter_for(state, channel_name: str) -> ChannelAdapter:
     """Build an adapter from the worker's own channel config.
 
@@ -85,7 +103,7 @@ class _State:
     broker_url: str = ""
     dead_queue: str | None = None
     stuck_after: int = 300
-    max_retries: int = 3
+    max_retries: int = 8
     retry_delay: int = 30
 
 
@@ -103,7 +121,8 @@ class _ChatbridgeTask(Task):
             # with backoff instead of failing the task outright.
             # The pool discards the dead connection on checkout.
             if type(exc).__name__ in ("OperationalError",
-                                      "InterfaceError"):
+                                      "InterfaceError") or (
+                    type(exc).__module__.startswith("redis")):
                 log.warning("%s hit a database error, retrying: %s",
                             self.name, exc)
                 self.retry_later(exc)
@@ -124,8 +143,10 @@ class _ChatbridgeTask(Task):
         if self.request.retries >= self.state.max_retries:
             self._dead_letter(exc)
             raise exc
+        countdown = min(
+            self.state.retry_delay * (2 ** self.request.retries), 900)
         raise self.retry(exc=exc, max_retries=self.state.max_retries,
-                         countdown=self.state.retry_delay)
+                         countdown=countdown)
 
     def _dead_letter(self, exc: Exception) -> None:
         """Park a permanently failed task on the dead-letter queue.
@@ -304,9 +325,11 @@ class DownloadMediaTask(_ChatbridgeTask):
 
         adapter = adapter_for(self.state, channel_name)
         try:
-            response = requests.get(url, timeout=60,
-                                    headers=adapter.media_headers(url))
+            response = requests.get(
+                url, timeout=60, stream=True,
+                headers=adapter.media_headers(url))
             response.raise_for_status()
+            content = _read_capped(response)
         except requests.HTTPError as exc:
             status = (exc.response.status_code
                           if exc.response is not None else 0)
@@ -319,7 +342,7 @@ class DownloadMediaTask(_ChatbridgeTask):
         except Exception as exc:
             self.retry_later(exc)
         local_path = LocalMediaStore(self.state.media_root).save(
-            filename, response.content)
+            filename, content)
         if self.state.storage is not None:
             self.state.storage.set_media_path(external_id, local_path)
         return local_path
@@ -537,7 +560,7 @@ def make_celery(broker_url: str, backend_url: str,
                 media_root: str | None = None,
                 media_retention_days: int = 30,
                 database_url: str | None = None,
-                max_retries: int = 3,
+                max_retries: int = 8,
                 retry_delay: int = 30,
                 acks_late: bool = True,
                 reject_on_worker_lost: bool = True,
@@ -565,6 +588,7 @@ def make_celery(broker_url: str, backend_url: str,
     """
     incoming_queue = f"{queue_name}.incoming"
     outgoing_queue = f"{queue_name}.outgoing"
+    hooks_queue = f"{queue_name}.hooks"
     app = Celery("chatbridge", broker=broker_url, backend=backend_url)
     app.conf.update(
         task_serializer="json",
@@ -577,13 +601,16 @@ def make_celery(broker_url: str, backend_url: str,
         result_expires=result_expires,
         worker_max_tasks_per_child=max_tasks_per_child,
         task_default_queue=outgoing_queue,
-        # One worker consumes both queues; split with -Q to scale
-        # incoming and outgoing separately.
+        # One worker consumes all queues; split with -Q to scale
+        # incoming, outgoing, and hooks separately, so a slow
+        # hook (an LLM call) never blocks receiving.
         task_queues=(
             Queue(incoming_queue, Exchange(incoming_queue),
                   routing_key=incoming_queue),
             Queue(outgoing_queue, Exchange(outgoing_queue),
                   routing_key=outgoing_queue),
+            Queue(hooks_queue, Exchange(hooks_queue),
+                  routing_key=hooks_queue),
         ),
         task_routes={
             "chatbridge.process_webhook": {"queue": incoming_queue},
@@ -593,10 +620,10 @@ def make_celery(broker_url: str, backend_url: str,
             "chatbridge.download_media": {"queue": incoming_queue},
             "chatbridge.send_reaction": {"queue": outgoing_queue},
             "chatbridge.send_sticker": {"queue": outgoing_queue},
-            "chatbridge.flush_debounce": {"queue": incoming_queue},
+            "chatbridge.flush_debounce": {"queue": hooks_queue},
             "chatbridge.cleanup_media": {"queue": outgoing_queue},
             "chatbridge.recover_stuck": {"queue": outgoing_queue},
-            "chatbridge.deliver_event": {"queue": incoming_queue},
+            "chatbridge.deliver_event": {"queue": hooks_queue},
             "chatbridge.recover_events": {"queue": incoming_queue},
         },
     )

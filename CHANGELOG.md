@@ -6,6 +6,22 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.5.0] - 2027-01-02
+
+### Added
+- Separate hooks queue (chatbridge.hooks) so slow hooks never
+  block receiving; split workers with -Q.
+- replay_dead_letter() requeues dead-lettered tasks after the
+  cause is fixed.
+- Outbox events claim a processing state, so recovery cannot
+  deliver an event another worker is already handling.
+
+### Changed
+- Retries: 8 attempts with exponential backoff (30s doubling,
+  capped at 15 minutes), covering database and Redis outages.
+- Media downloads stream with a 25 MB cap instead of loading
+  whole files into memory.
+
 ## [0.4.0] - 2027-01-02
 
 ### Changed

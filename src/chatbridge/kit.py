@@ -145,6 +145,7 @@ class ChatBridge:
         """Messages waiting in each queue, None when unreachable."""
         names = [f"{self._queue_name}.incoming",
                  f"{self._queue_name}.outgoing",
+                 f"{self._queue_name}.hooks",
                  f"{self._queue_name}.dead"]
         depths: dict[str, int | None] = {}
         try:
@@ -185,6 +186,34 @@ class ChatBridge:
             "queues": self._queue_depths(),
             "workers": workers,
         }
+
+    def replay_dead_letter(self, limit: int = 100) -> int:
+        """Requeue dead-lettered tasks after the cause is fixed.
+
+        Reads up to limit payloads from the dead queue and sends
+        each task again with its original arguments. Returns how
+        many were replayed."""
+        from kombu import Connection, Queue
+
+        state = self.celery._chatbridge_state
+        if not state.dead_queue:
+            return 0
+        replayed = 0
+        with Connection(state.broker_url) as conn:
+            queue = Queue(state.dead_queue, durable=True)
+            with conn.SimpleQueue(queue) as simple:
+                for _ in range(limit):
+                    try:
+                        message = simple.get(block=False)
+                    except Exception:
+                        break
+                    payload = message.payload
+                    self.celery.send_task(
+                        payload["task"], args=payload.get("args") or [],
+                        kwargs=payload.get("kwargs") or {})
+                    message.ack()
+                    replayed += 1
+        return replayed
 
     def run_flower(self, port: int = 5555,
                    address: str = "127.0.0.1") -> None:

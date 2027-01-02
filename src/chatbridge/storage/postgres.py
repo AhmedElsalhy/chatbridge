@@ -79,6 +79,13 @@ class PostgresStorage:
                     conn.execute(text(
                         f"ALTER TABLE chatbridge_messages "
                         f"ADD COLUMN {column} {ddl}"))
+        event_columns = {c["name"] for c in inspect(
+            self._engine).get_columns("chatbridge_events")}
+        if "claimed_at" not in event_columns:
+            with self._engine.begin() as conn:
+                conn.execute(text(
+                    "ALTER TABLE chatbridge_events "
+                    "ADD COLUMN claimed_at TIMESTAMP WITH TIME ZONE"))
         with self._engine.begin() as conn:
             conn.execute(text(
                 "CREATE INDEX IF NOT EXISTS "
@@ -148,6 +155,12 @@ class PostgresStorage:
             payload = EventModel.claim(session, event_id, max_attempts)
             session.commit()
             return payload
+
+    def release_event(self, event_id: int) -> None:
+        """Return a claimed outbox event to pending."""
+        with self._sessions() as session:
+            EventModel.release(session, event_id)
+            session.commit()
 
     def mark_event_delivered(self, event_id: int) -> None:
         """Record that an outbox event reached the hooks."""

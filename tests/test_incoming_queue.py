@@ -32,16 +32,19 @@ class FakeAdapter(ChannelAdapter):
         return "sent-2"
 
 
-def test_two_queues_incoming_and_outgoing():
+def test_queues_incoming_outgoing_hooks():
     app = make_celery("amqp://guest:guest@localhost//",
                       "redis://localhost:6379/0")
     assert {q.name for q in app.conf.task_queues} == {
-        "chatbridge.incoming", "chatbridge.outgoing"}
+        "chatbridge.incoming", "chatbridge.outgoing",
+        "chatbridge.hooks"}
     routes = app.conf.task_routes
     assert routes["chatbridge.process_webhook"]["queue"] == \
         "chatbridge.incoming"
     assert routes["chatbridge.send_text"]["queue"] == "chatbridge.outgoing"
     assert routes["chatbridge.send_media"]["queue"] == "chatbridge.outgoing"
+    assert routes["chatbridge.deliver_event"]["queue"] == \
+        "chatbridge.hooks"
 
 
 def test_process_webhook_task_stores_and_dedupes(tmp_path):

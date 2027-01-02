@@ -194,9 +194,15 @@ class MessageHandler:
         if payload is None:
             return False
         message = message_from_payload(payload)
-        if message.direction.value == "incoming":
-            for hook in self._hooks:
-                hook(message)
+        try:
+            if message.direction.value == "incoming":
+                for hook in self._hooks:
+                    hook(message)
+        except Exception:
+            release = getattr(self._storage, "release_event", None)
+            if release is not None:
+                release(event_id)
+            raise
         customer = message.customer
         if (self._debouncer is not None and self._batch_hooks
                 and message.direction.value == "incoming"):

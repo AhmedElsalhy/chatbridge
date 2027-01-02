@@ -15,8 +15,9 @@ class EventRow(Base):
 
     Written in the same transaction as its message, so a stored
     message always has a deliverable event. Status moves
-    pending -> delivered, or pending -> failed after the retry
-    budget; a worker crash leaves it pending for recovery."""
+    pending -> processing -> delivered, or -> failed after the
+    retry budget; a crash leaves it processing, and recovery
+    requeues it once the claim is stale."""
     __tablename__ = "chatbridge_events"
     __table_args__ = (
         Index("ix_chatbridge_events_status_time", "status", "created_at"),
@@ -32,4 +33,6 @@ class EventRow(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
     delivered_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True)
+    claimed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True)
