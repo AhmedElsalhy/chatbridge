@@ -1,4 +1,4 @@
-"""Meta adapter tests on webhook shapes seen live in Omnichannel."""
+"""Meta adapter tests on webhook shapes seen in live Meta traffic."""
 import hashlib
 import hmac
 import sys

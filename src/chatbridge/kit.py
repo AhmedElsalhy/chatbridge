@@ -27,7 +27,7 @@ from .core.enums import Direction, MessageType
 from .storage.local_media import LocalMediaStore
 from .storage.postgres import PostgresStorage
 from .tasks.celery_tasks import customer_payload, make_celery
-from .voice import create_voice_attachment
+from .services.voice import create_voice_attachment
 
 
 class ChatBridge:

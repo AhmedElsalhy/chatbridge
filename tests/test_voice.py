@@ -3,7 +3,7 @@ import shutil
 import pytest
 
 from chatbridge import Channel, VoiceConversionError, create_voice_attachment
-from chatbridge.voice import convert_to_mp3, convert_to_ogg_opus
+from chatbridge.services.voice import convert_to_mp3, convert_to_ogg_opus
 
 needs_ffmpeg = pytest.mark.skipif(
     shutil.which("ffmpeg") is None, reason="FFmpeg not installed")

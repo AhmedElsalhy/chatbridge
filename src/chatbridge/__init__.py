@@ -7,7 +7,7 @@ from .core.contracts import (Conversation, Customer, Message,
                              StoredMessage)
 from .core.enums import Channel, Direction, MessageType
 from .kit import ChatBridge
-from .voice import VoiceAttachment, VoiceConversionError, create_voice_attachment
+from .services.voice import VoiceAttachment, VoiceConversionError, create_voice_attachment
 
 __all__ = ["ChatBridge", "WhatsAppWAHA", "MessengerMeta", "Channel",
            "Customer", "Direction", "Message", "MessageType",

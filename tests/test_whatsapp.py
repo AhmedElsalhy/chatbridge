@@ -1,4 +1,4 @@
-"""WAHA adapter tests on payload shapes seen live in Omnichannel."""
+"""WAHA adapter tests on payload shapes seen in live WAHA traffic."""
 import hashlib
 import hmac
 import sys

@@ -6,10 +6,9 @@ with **PostgreSQL** storage and a **Celery** task queue
 (**RabbitMQ** broker, **Redis** backend).
 
 Build a chat feature once; every project after that only supplies its
-channel credentials and its own logic. Extracted from a live-tested
-omnichannel inbox and verified end to end against real WhatsApp and
-Messenger traffic: incoming and outgoing text, photos, files, and voice
-notes on both channels.
+channel credentials and its own logic. Verified end to end against
+real WhatsApp and Messenger traffic: incoming and outgoing text,
+photos, files, and voice notes on both channels.
 
 ## Design
 
@@ -39,9 +38,11 @@ src/chatbridge/
 │                  # postgres.py coordinator, local_media.py
 ├── tasks/         # celery_tasks.py (send queue + media cleanup)
 ├── integrations/  # flask.py, fastapi.py webhook mounts
-├── voice.py       # voice-note conversion
+├── services/      # voice.py (voice-note conversion)
 └── kit.py         # ChatBridge facade
 ```
+
+![chatbridge code architecture](docs/architecture.png)
 
 ## Install
 

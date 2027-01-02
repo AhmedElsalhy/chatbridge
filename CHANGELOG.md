@@ -6,6 +6,12 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Voice conversion moved to `services/voice.py`; the public imports
+  (`VoiceAttachment`, `VoiceConversionError`, `create_voice_attachment`)
+  are unchanged.
+
 ## [0.2.0] - 2027-01-02
 
 ### Added
