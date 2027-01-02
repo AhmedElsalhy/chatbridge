@@ -58,7 +58,7 @@ src/chatbridge/
 ## Install
 
 ```bash
-pip install "chatbridge-kit[celery,postgres,flask]"
+pip install "chatbridge-kit[flask]"
 # or [fastapi] instead of [flask]
 ```
 
