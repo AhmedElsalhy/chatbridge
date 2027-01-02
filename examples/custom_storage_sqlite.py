@@ -28,6 +28,12 @@ class SqliteStorage:
                 status TEXT DEFAULT 'pending', status_updated_at TEXT,
                 timestamp TEXT,
                 UNIQUE(channel, external_id));
+            CREATE TABLE IF NOT EXISTS reactions (
+                id INTEGER PRIMARY KEY, channel TEXT,
+                message_external_id TEXT, customer_external_id TEXT,
+                actor TEXT, emoji TEXT,
+                UNIQUE(channel, message_external_id, actor,
+                       customer_external_id));
         """)
 
     def _customer_id(self, customer):
@@ -119,6 +125,39 @@ class SqliteStorage:
             " AND status IN ('pending', 'failed')", (external_id,))
         self.db.commit()
         return cursor.rowcount == 1
+
+    def save_reaction(self, reaction):
+        if not reaction.emoji:
+            self.db.execute(
+                "DELETE FROM reactions WHERE channel = ? AND"
+                " message_external_id = ? AND actor = ? AND"
+                " customer_external_id = ?",
+                (reaction.channel.value, reaction.message_external_id,
+                 reaction.actor, reaction.customer_external_id))
+        else:
+            self.db.execute(
+                "INSERT OR REPLACE INTO reactions (channel,"
+                " message_external_id, customer_external_id, actor,"
+                " emoji) VALUES (?, ?, ?, ?, ?)",
+                (reaction.channel.value, reaction.message_external_id,
+                 reaction.customer_external_id, reaction.actor,
+                 reaction.emoji))
+        self.db.commit()
+
+    def list_reactions(self, channel, message_external_ids):
+        from chatbridge import Reaction
+
+        grouped = {}
+        for row in self.db.execute(
+                "SELECT message_external_id, customer_external_id,"
+                " actor, emoji FROM reactions WHERE channel = ?",
+                (channel.value,)):
+            if row[0] in message_external_ids:
+                grouped.setdefault(row[0], []).append(Reaction(
+                    channel=channel, customer_external_id=row[1],
+                    message_external_id=row[0], actor=row[2],
+                    emoji=row[3]))
+        return grouped
 
     def set_media_path(self, external_id, media_path, media_mime=None):
         self.db.execute(

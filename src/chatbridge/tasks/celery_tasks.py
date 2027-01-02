@@ -28,7 +28,7 @@ from kombu import Exchange, Queue
 
 from ..channels.messenger import MessengerMeta
 from ..channels.whatsapp import WhatsAppWAHA
-from ..core.contracts import Customer
+from ..core.contracts import Customer, Reaction
 from ..core.enums import Channel
 from ..core.errors import PermanentSendError
 from ..core.interfaces import ChannelAdapter
@@ -323,6 +323,35 @@ class SendVoiceTask(_SendTask):
                           external_id, convert_and_send)
 
 
+class SendReactionTask(_ChatbridgeTask):
+    """Attach or remove the business's reaction on one message."""
+
+    name = "chatbridge.send_reaction"
+
+    def run(self, channel_name: str, adapter_config: dict,
+            customer: dict, message_external_id: str,
+            emoji: str | None = None) -> str:
+        """Send the reaction and record it locally."""
+        cust = _customer(customer)
+        try:
+            build_adapter(channel_name, adapter_config).send_reaction(
+                cust, message_external_id, emoji)
+        except PermanentSendError as exc:
+            log.error("Permanent reaction failure on %s (%s)",
+                      channel_name, exc)
+            self._dead_letter(exc)
+            return ""
+        except Exception as exc:
+            self.retry_later(exc)
+        if self.state.storage is not None:
+            self.state.storage.save_reaction(Reaction(
+                channel=cust.channel,
+                customer_external_id=cust.external_id,
+                message_external_id=message_external_id,
+                actor="me", emoji=emoji))
+        return emoji or ""
+
+
 # --- Maintenance ---------------------------------------------------
 
 
@@ -383,7 +412,8 @@ class RecoverStuckTask(_ChatbridgeTask):
 
 
 _TASK_CLASSES = (ProcessWebhookTask, SendTextTask, SendMediaTask,
-                 DownloadMediaTask, SendVoiceTask, CleanupMediaTask,
+                 DownloadMediaTask, SendVoiceTask, SendReactionTask,
+                 CleanupMediaTask,
                  RecoverStuckTask)
 
 
@@ -448,6 +478,7 @@ def make_celery(broker_url: str, backend_url: str,
             "chatbridge.send_media": {"queue": outgoing_queue},
             "chatbridge.send_voice": {"queue": outgoing_queue},
             "chatbridge.download_media": {"queue": incoming_queue},
+            "chatbridge.send_reaction": {"queue": outgoing_queue},
             "chatbridge.cleanup_media": {"queue": outgoing_queue},
             "chatbridge.recover_stuck": {"queue": outgoing_queue},
         },
@@ -496,4 +527,5 @@ def make_celery(broker_url: str, backend_url: str,
     app.chatbridge_send_text = app.tasks["chatbridge.send_text"]
     app.chatbridge_send_media = app.tasks["chatbridge.send_media"]
     app.chatbridge_send_voice = app.tasks["chatbridge.send_voice"]
+    app.chatbridge_send_reaction = app.tasks["chatbridge.send_reaction"]
     return app

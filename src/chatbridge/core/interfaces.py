@@ -6,7 +6,8 @@ from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
-from .contracts import Conversation, Customer, Message, StoredMessage
+from .contracts import (Conversation, Customer, Message, Reaction,
+                        StoredMessage)
 from .enums import Channel
 
 
@@ -29,6 +30,17 @@ class ChannelAdapter(ABC):
     @abstractmethod
     def verify_webhook(self, body: bytes, signature: str | None) -> bool:
         """True when the webhook signature is valid (or not configured)."""
+
+    def parse_reactions(self, payload: dict) -> list[Reaction]:
+        """Extract reactions from a webhook payload, if supported."""
+        return []
+
+    def send_reaction(self, customer: Customer,
+                      message_external_id: str,
+                      emoji: str | None) -> None:
+        """Attach an emoji to a message; None removes it."""
+        raise NotImplementedError(
+            f"{type(self).__name__} does not support reactions")
 
     def media_headers(self) -> dict:
         """Headers for downloading incoming media URLs, when the
@@ -81,6 +93,16 @@ class Storage(Protocol):
 
     def set_status(self, external_id: str, status: str) -> None:
         """Record an outgoing message's delivery status."""
+        ...
+
+    def save_reaction(self, reaction: Reaction) -> None:
+        """Store or remove (emoji None) one actor's reaction."""
+        ...
+
+    def list_reactions(self, channel: Channel,
+                       message_external_ids: list[str]
+                       ) -> dict[str, list[Reaction]]:
+        """Reactions grouped by message external id."""
         ...
 
     def set_media_path(self, external_id: str, media_path: str,

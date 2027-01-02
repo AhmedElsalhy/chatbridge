@@ -12,16 +12,20 @@ from __future__ import annotations
 from sqlalchemy import create_engine, inspect, select, text
 from sqlalchemy.orm import sessionmaker
 
-from ..core.contracts import Conversation, Customer, Message, StoredMessage
+from ..core.contracts import (Conversation, Customer, Message,
+                              Reaction, StoredMessage)
 from ..core.enums import Channel
 from .customer_model import CustomerModel
 from .message_model import MessageModel
+from .reaction_model import ReactionModel
 from .schemas.base import Base
 from .schemas.customer import CustomerRow
 from .schemas.message import MessageRow
+from .schemas.reaction import ReactionRow
 
 # The table rows are also importable from this module.
-__all__ = ["PostgresStorage", "Base", "CustomerRow", "MessageRow"]
+__all__ = ["PostgresStorage", "Base", "CustomerRow", "MessageRow",
+           "ReactionRow"]
 
 
 class PostgresStorage:
@@ -102,6 +106,20 @@ class PostgresStorage:
             MessageModel.set_status(session, external_id, status)
             session.commit()
 
+    def save_reaction(self, reaction: Reaction) -> None:
+        """Store or remove (emoji None) one actor's reaction."""
+        with self._sessions() as session:
+            ReactionModel.save(session, reaction)
+            session.commit()
+
+    def list_reactions(self, channel: Channel,
+                       message_external_ids: list[str]
+                       ) -> dict[str, list[Reaction]]:
+        """Reactions grouped by message external id."""
+        with self._sessions() as session:
+            return ReactionModel.list_for_messages(
+                session, channel, message_external_ids)
+
     def set_media_path(self, external_id: str, media_path: str,
                        media_mime: str | None = None) -> None:
         """Point a stored message at its downloaded/converted file."""
@@ -139,9 +157,17 @@ class PostgresStorage:
             if customer is None:
                 return []
             contract = CustomerModel.to_contract(customer)
-            return [MessageModel.to_stored(row, contract)
-                    for row in MessageModel.list_for_customer(
-                        session, conversation_id, limit, before_id)]
+            stored = [MessageModel.to_stored(row, contract)
+                      for row in MessageModel.list_for_customer(
+                          session, conversation_id, limit, before_id)]
+            reactions = ReactionModel.list_for_messages(
+                session, contract.channel,
+                [s.message.external_id for s in stored])
+            return [StoredMessage(
+                        id=s.id, message=s.message, status=s.status,
+                        reactions=tuple(reactions.get(
+                            s.message.external_id, ())))
+                    for s in stored]
 
     def get_customer(self, conversation_id: int) -> Customer | None:
         """The customer behind a conversation id, or None."""

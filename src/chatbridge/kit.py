@@ -188,6 +188,10 @@ class ChatBridge:
         """Register a callback for each newly stored incoming message."""
         return self.handler.on_message(hook)
 
+    def on_reaction(self, hook):
+        """Register a callback for each incoming reaction."""
+        return self.handler.on_reaction(hook)
+
     def handle_webhook(self, channel_name: str, payload: dict,
                        body: bytes = b"", signature: str | None = None) -> bool:
         """Verify one channel webhook and queue it for processing.
@@ -245,6 +249,18 @@ class ChatBridge:
         return self.celery.chatbridge_send_media.delay(
             name, self._configs[name], customer_payload(customer),
             str(file_path), caption, external_id)
+
+    def send_reaction(self, customer: Customer,
+                      message_external_id: str,
+                      emoji: str | None):
+        """Queue an emoji reaction on one message; None removes it.
+
+        message_external_id is the channel id of the target
+        message (StoredMessage.message.external_id)."""
+        name = customer.channel.value
+        return self.celery.chatbridge_send_reaction.delay(
+            name, self._configs[name], customer_payload(customer),
+            message_external_id, emoji)
 
     def send_voice(self, customer: Customer, file_data: bytes,
                    filename: str, mime_type: str | None = None):

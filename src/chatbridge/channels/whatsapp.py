@@ -19,7 +19,7 @@ import requests
 from ..core.errors import PermanentSendError
 from ..core.interfaces import ChannelAdapter
 from ..services.cache import TtlCache
-from ..core.contracts import Customer, Media, Message
+from ..core.contracts import Customer, Media, Message, Reaction
 from ..core.enums import Channel, Direction, MessageType
 
 log = logging.getLogger(__name__)
@@ -54,7 +54,12 @@ class WhatsAppWAHA(ChannelAdapter):
         return hmac.compare_digest(expected, signature.strip().lower())
 
     def is_relevant(self, payload: dict) -> bool:
-        """Only direct-chat message.any events can become messages."""
+        """Direct-chat message.any and message.reaction events."""
+        if payload.get("event") == "message.reaction":
+            data = payload.get("payload") or {}
+            chat_id = data.get("to") if data.get("fromMe") else data.get("from")
+            return bool(chat_id and not chat_id.endswith(_IGNORED_SUFFIXES)
+                        and (data.get("reaction") or {}).get("messageId"))
         if payload.get("event") != "message.any":
             return False
         data = payload.get("payload") or {}
@@ -64,6 +69,33 @@ class WhatsAppWAHA(ChannelAdapter):
         if data.get("fromMe") and data.get("from") == data.get("to"):
             return False
         return bool(data.get("id"))
+
+    def parse_reactions(self, payload: dict) -> list[Reaction]:
+        """Extract a reaction from a WAHA message.reaction event.
+
+        Subscribe the session webhook to message.reaction as well as
+        message.any; an empty reaction text means it was removed."""
+        if payload.get("event") != "message.reaction":
+            return []
+        data = payload.get("payload") or {}
+        reaction = data.get("reaction") or {}
+        chat_id = data.get("to") if data.get("fromMe") else data.get("from")
+        if (not chat_id or chat_id.endswith(_IGNORED_SUFFIXES)
+                or not reaction.get("messageId")):
+            return []
+        return [Reaction(
+            channel=self.channel, customer_external_id=chat_id,
+            message_external_id=str(reaction["messageId"]),
+            actor="me" if data.get("fromMe") else "customer",
+            emoji=(reaction.get("text") or "").strip() or None)]
+
+    def send_reaction(self, customer: Customer,
+                      message_external_id: str,
+                      emoji: str | None) -> None:
+        """Attach an emoji to a message; None removes it."""
+        self._post("/api/reaction", {
+            "session": self._session, "messageId": message_external_id,
+            "reaction": emoji or ""})
 
     def media_headers(self) -> dict:
         """WAHA file URLs need the API key header."""

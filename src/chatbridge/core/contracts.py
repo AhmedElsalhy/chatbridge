@@ -49,6 +49,18 @@ class Message:
 
 
 @dataclass(frozen=True)
+class Reaction:
+    """An emoji attached to one message. `actor` is "customer" for
+    the customer's reaction and "me" for the business's own.
+    `emoji` is None when the reaction was removed."""
+    channel: Channel
+    customer_external_id: str
+    message_external_id: str
+    actor: str
+    emoji: str | None = None
+
+
+@dataclass(frozen=True)
 class Conversation:
     """One customer thread as an inbox list shows it: the customer,
     the latest message preview, and when it arrived. There is no
@@ -66,3 +78,4 @@ class StoredMessage:
     id: int
     message: Message
     status: str = "pending"
+    reactions: tuple[Reaction, ...] = ()

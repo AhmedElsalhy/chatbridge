@@ -54,11 +54,17 @@ class MessageHandler:
         self._lock = lock or _Unlocked()
         self._metrics = metrics or _NoMetrics()
         self._hooks: list[MessageHook] = []
+        self._reaction_hooks: list = []
         self._download_inline = download_inline
 
     def on_message(self, hook: MessageHook) -> MessageHook:
         """Register a callback for each newly stored message."""
         self._hooks.append(hook)
+        return hook
+
+    def on_reaction(self, hook):
+        """Register a callback for each incoming reaction."""
+        self._reaction_hooks.append(hook)
         return hook
 
     # --- Step 1: verify (web process, before queueing) -----------
@@ -92,6 +98,10 @@ class MessageHandler:
 
         The signature was already verified before queueing."""
         adapter = self._adapters[channel_name]
+        for reaction in adapter.parse_reactions(payload):
+            self._storage.save_reaction(reaction)
+            for hook in self._reaction_hooks:
+                hook(reaction)
         stored: list[Message] = []
         for message in adapter.parse_webhook(payload):
             if self._already_stored(message):

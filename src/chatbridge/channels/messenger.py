@@ -20,7 +20,7 @@ import requests
 from ..core.errors import PermanentSendError
 from ..core.interfaces import ChannelAdapter
 from ..services.cache import TtlCache
-from ..core.contracts import Customer, Media, Message
+from ..core.contracts import Customer, Media, Message, Reaction
 from ..core.enums import Channel, Direction, MessageType
 
 log = logging.getLogger(__name__)
@@ -84,13 +84,48 @@ class MessengerMeta(ChannelAdapter):
         return hmac.compare_digest(expected, signature.strip())
 
     def is_relevant(self, payload: dict) -> bool:
-        """Only payloads holding a non-echo message can be stored."""
+        """Payloads holding a non-echo message or a reaction."""
         for entry in payload.get("entry") or []:
             for item in entry.get("messaging") or []:
                 data = item.get("message") or {}
                 if data.get("mid") and not data.get("is_echo"):
                     return True
+                if (item.get("reaction") or {}).get("mid"):
+                    return True
         return False
+
+    def parse_reactions(self, payload: dict) -> list[Reaction]:
+        """Extract reactions from message_reactions webhook events.
+
+        Subscribe the app to the message_reactions field; an
+        unreact action carries no emoji and removes the reaction."""
+        reactions: list[Reaction] = []
+        for entry in payload.get("entry") or []:
+            for item in entry.get("messaging") or []:
+                data = item.get("reaction") or {}
+                psid = (item.get("sender") or {}).get("id")
+                if not psid or not data.get("mid"):
+                    continue
+                emoji = data.get("emoji") if data.get(
+                    "action") == "react" else None
+                reactions.append(Reaction(
+                    channel=self.channel,
+                    customer_external_id=str(psid),
+                    message_external_id=str(data["mid"]),
+                    actor="customer", emoji=emoji))
+        return reactions
+
+    def send_reaction(self, customer: Customer,
+                      message_external_id: str,
+                      emoji: str | None) -> None:
+        """Attach an emoji to a message; None removes it."""
+        payload = {"message_id": message_external_id}
+        if emoji:
+            payload["reaction"] = emoji
+        self._request("POST", f"{self._page_id}/messages", json={
+            "recipient": {"id": customer.external_id},
+            "sender_action": "react" if emoji else "unreact",
+            "payload": payload})
 
     def parse_webhook(self, payload: dict) -> list[Message]:
         """Convert a Messenger webhook payload into normalized messages."""

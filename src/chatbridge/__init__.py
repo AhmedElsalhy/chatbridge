@@ -5,14 +5,14 @@ from .channels.whatsapp import WhatsAppWAHA
 from .core.errors import PermanentSendError
 from .core.interfaces import CustomerLock, Storage
 from .core.contracts import (Conversation, Customer, Message,
-                             StoredMessage)
+                             Reaction, StoredMessage)
 from .core.enums import Channel, Direction, MessageType
 from .kit import ChatBridge
 from .services.voice import VoiceAttachment, VoiceConversionError, create_voice_attachment
 
 __all__ = ["ChatBridge", "WhatsAppWAHA", "MessengerMeta", "Channel",
            "Customer", "Direction", "Message", "MessageType",
-           "Conversation", "StoredMessage", "Storage", "CustomerLock",
+           "Conversation", "StoredMessage", "Reaction", "Storage", "CustomerLock",
            "VoiceAttachment", "VoiceConversionError", "PermanentSendError",
            "create_voice_attachment"]
 __version__ = "0.2.0"

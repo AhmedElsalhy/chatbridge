@@ -242,3 +242,17 @@ stuck-send recovery).
 ## License
 
 MIT
+
+
+## Reactions
+
+Reactions are stored per actor (`customer` / `me`) in
+`chatbridge_reactions` and come back on
+`StoredMessage.reactions` from the read API. Send one with
+`chatbridge.send_reaction(customer, message_external_id, "❤️")`;
+pass `None` to remove it. Register `@chatbridge.on_reaction` for
+incoming reactions.
+
+Setup: subscribe the WAHA session webhook to `message.reaction`
+as well as `message.any`, and subscribe the Meta app to the
+`message_reactions` field.
