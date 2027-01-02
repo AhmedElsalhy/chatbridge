@@ -6,6 +6,11 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.1] - 2027-01-02
+
+### Added
+- Documentation link in PyPI project URLs.
+
 ## [0.3.0] - 2027-01-02
 
 ### Added

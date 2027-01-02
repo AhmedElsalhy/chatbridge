@@ -15,4 +15,4 @@ __all__ = ["ChatBridge", "WhatsAppWAHA", "MessengerMeta", "Channel",
            "Conversation", "StoredMessage", "Reaction", "Storage", "CustomerLock",
            "VoiceAttachment", "VoiceConversionError", "PermanentSendError",
            "create_voice_attachment"]
-__version__ = "0.3.0"
+__version__ = "0.3.1"

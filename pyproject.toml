@@ -37,6 +37,7 @@ flower = ["flower>=2.0"]
 
 [project.urls]
 Homepage = "https://github.com/AhmedElsalhy/chatbridge"
+Documentation = "https://ahmedelsalhy.github.io/chatbridge/"
 Repository = "https://github.com/AhmedElsalhy/chatbridge"
 Changelog = "https://github.com/AhmedElsalhy/chatbridge/blob/main/CHANGELOG.md"
 
