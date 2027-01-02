@@ -23,6 +23,7 @@ from typing import Any, Callable
 
 from celery import Celery, Task
 from celery.schedules import crontab
+from celery.signals import worker_process_init
 from kombu import Queue
 
 from ..channels.messenger import MessengerMeta
@@ -378,6 +379,14 @@ def make_celery(broker_url: str, backend_url: str,
         dead_queue=f"{queue_name}.dead" if dead_letter else None,
         stuck_after=stuck_after,
         max_retries=max_retries, retry_delay=retry_delay)
+    def _dispose_after_fork(**_kwargs):
+        """Drop inherited DB connections in each forked worker child."""
+        dispose = getattr(storage, "dispose", None)
+        if dispose is not None:
+            dispose()
+
+    worker_process_init.connect(_dispose_after_fork, sender=app,
+                                weak=False)
     for task_class in _TASK_CLASSES:
         app.register_task(task_class())
     # Convenient handles for ChatBridge.

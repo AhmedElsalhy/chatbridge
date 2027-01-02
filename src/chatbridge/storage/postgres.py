@@ -29,7 +29,8 @@ class PostgresStorage:
 
     def __init__(self, database_url: str, create_tables: bool = True) -> None:
         """Connect to the database and create the package tables."""
-        self._engine = create_engine(database_url, pool_pre_ping=True)
+        self._engine = create_engine(database_url, pool_pre_ping=True,
+                              pool_recycle=1800)
         self._sessions = sessionmaker(bind=self._engine,
                                       expire_on_commit=False)
         if create_tables:
@@ -146,6 +147,10 @@ class PostgresStorage:
                                              older_than_seconds)
             session.commit()
             return reset
+
+    def dispose(self) -> None:
+        """Drop pooled connections; each forked worker opens its own."""
+        self._engine.dispose()
 
     def ping(self) -> bool:
         """True when the database answers a trivial query."""
