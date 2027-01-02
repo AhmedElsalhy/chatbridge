@@ -119,9 +119,17 @@ class WhatsAppWAHA(ChannelAdapter):
             "session": self._session, "messageId": message_external_id,
             "reaction": emoji or ""}, method="PUT")
 
-    def media_headers(self) -> dict:
-        """WAHA file URLs need the API key header."""
-        return {"X-Api-Key": self._api_key} if self._api_key else {}
+    def media_headers(self, url: str = "") -> dict:
+        """WAHA file URLs need the API key header.
+
+        The key is sent only to the WAHA host itself, never to a
+        URL a webhook payload supplied."""
+        from urllib.parse import urlparse
+        if not self._api_key:
+            return {}
+        if url and urlparse(url).netloc != urlparse(self._base).netloc:
+            return {}
+        return {"X-Api-Key": self._api_key}
 
     def parse_webhook(self, payload: dict) -> list[Message]:
         """Convert a WAHA message.any event into a normalized message."""

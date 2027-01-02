@@ -39,6 +39,20 @@ log = logging.getLogger(__name__)
 _ADAPTERS = {"whatsapp": WhatsAppWAHA, "messenger": MessengerMeta}
 
 
+def adapter_for(state, channel_name: str) -> ChannelAdapter:
+    """Build an adapter from the worker's own channel config.
+
+    Task payloads carry only the channel name, never credentials,
+    so tokens stay out of the broker, dead-letter queue, and
+    Flower."""
+    config = (state.channel_configs or {}).get(channel_name)
+    if config is None:
+        raise RuntimeError(
+            f"No channel config for {channel_name!r} in this worker; "
+            "the worker must import the same ChatBridge setup")
+    return build_adapter(channel_name, config)
+
+
 def build_adapter(channel_name: str, config: dict) -> ChannelAdapter:
     """Create a channel adapter from its plain config dict."""
     return _ADAPTERS[channel_name](**config)
@@ -170,10 +184,7 @@ class ProcessWebhookTask(_ChatbridgeTask):
             media = message.media
             if media and media.url and not media.local_path:
                 self.app.tasks["chatbridge.download_media"].delay(
-                    channel_name,
-                    (self.state.channel_configs or {}).get(
-                        channel_name, {}),
-                    message.external_id, media.url,
+                    channel_name, message.external_id, media.url,
                     media.filename or "file")
         return len(stored)
 
@@ -184,7 +195,7 @@ class ProcessWebhookTask(_ChatbridgeTask):
 class _SendTask(_ChatbridgeTask):
     """Shared outgoing flow: claim the row, send, record the outcome."""
 
-    def _send(self, channel_name: str, adapter_config: dict,
+    def _send(self, channel_name: str,
               customer: dict, external_id: str | None,
               send: Callable[[ChannelAdapter, Customer], str]) -> str:
         """Claim, send, and record the outcome of one queued message."""
@@ -196,7 +207,7 @@ class _SendTask(_ChatbridgeTask):
                          external_id)
                 return ""
         try:
-            result = send(build_adapter(channel_name, adapter_config),
+            result = send(adapter_for(self.state, channel_name),
                           _customer(customer))
         except PermanentSendError as exc:
             if storage is not None and external_id:
@@ -252,12 +263,12 @@ class SendTextTask(_SendTask):
 
     name = "chatbridge.send_text"
 
-    def run(self, channel_name: str, adapter_config: dict,
+    def run(self, channel_name: str,
             customer: dict, text: str,
             external_id: str | None = None) -> str:
         """Send the text through the channel adapter."""
         return self._send(
-            channel_name, adapter_config, customer, external_id,
+            channel_name, customer, external_id,
             lambda adapter, cust: adapter.send_text(cust, text))
 
 
@@ -266,13 +277,13 @@ class SendMediaTask(_SendTask):
 
     name = "chatbridge.send_media"
 
-    def run(self, channel_name: str, adapter_config: dict,
+    def run(self, channel_name: str,
             customer: dict, file_path: str,
             caption: str | None = None,
             external_id: str | None = None) -> str:
         """Send the file through the channel adapter."""
         return self._send(
-            channel_name, adapter_config, customer, external_id,
+            channel_name, customer, external_id,
             lambda adapter, cust: adapter.send_media(cust, file_path,
                                                      caption))
 
@@ -286,15 +297,15 @@ class DownloadMediaTask(_ChatbridgeTask):
 
     name = "chatbridge.download_media"
 
-    def run(self, channel_name: str, adapter_config: dict,
+    def run(self, channel_name: str,
             external_id: str, url: str, filename: str) -> str:
         """Fetch the media URL and record its local path."""
         import requests
 
-        adapter = build_adapter(channel_name, adapter_config)
+        adapter = adapter_for(self.state, channel_name)
         try:
             response = requests.get(url, timeout=60,
-                                    headers=adapter.media_headers())
+                                    headers=adapter.media_headers(url))
             response.raise_for_status()
         except requests.HTTPError as exc:
             status = (exc.response.status_code
@@ -323,7 +334,7 @@ class SendVoiceTask(_SendTask):
 
     name = "chatbridge.send_voice"
 
-    def run(self, channel_name: str, adapter_config: dict,
+    def run(self, channel_name: str,
             customer: dict, file_path: str, filename: str,
             mime_type: str | None = None,
             external_id: str | None = None) -> str:
@@ -344,7 +355,7 @@ class SendVoiceTask(_SendTask):
                     external_id, str(converted), attachment.mime_type)
             return adapter.send_media(cust, converted)
 
-        return self._send(channel_name, adapter_config, customer,
+        return self._send(channel_name, customer,
                           external_id, convert_and_send)
 
 
@@ -353,13 +364,13 @@ class SendStickerTask(_SendTask):
 
     name = "chatbridge.send_sticker"
 
-    def run(self, channel_name: str, adapter_config: dict,
+    def run(self, channel_name: str,
             customer: dict, file_path: str | None = None,
             sticker_id: str | None = None,
             external_id: str | None = None) -> str:
         """Send the sticker through the channel adapter."""
         return self._send(
-            channel_name, adapter_config, customer, external_id,
+            channel_name, customer, external_id,
             lambda adapter, cust: adapter.send_sticker(
                 cust, file_path, sticker_id))
 
@@ -369,7 +380,7 @@ class SendReactionTask(_ChatbridgeTask):
 
     name = "chatbridge.send_reaction"
 
-    def run(self, channel_name: str, adapter_config: dict,
+    def run(self, channel_name: str,
             customer: dict, message_external_id: str,
             emoji: str | None = None) -> str:
         """Send the reaction and record it locally."""
@@ -379,7 +390,7 @@ class SendReactionTask(_ChatbridgeTask):
             target = self.state.storage.provider_id_for(
                 message_external_id)
         try:
-            build_adapter(channel_name, adapter_config).send_reaction(
+            adapter_for(self.state, channel_name).send_reaction(
                 cust, target, emoji)
         except PermanentSendError as exc:
             log.error("Permanent reaction failure on %s (%s)",
@@ -450,30 +461,28 @@ class RecoverStuckTask(_ChatbridgeTask):
             if not state.storage.reset_stuck_outgoing(
                     message.external_id, state.stuck_after):
                 continue
-            config = (state.channel_configs or {}).get(
-                message.channel.value, {})
             customer = customer_payload(message.customer)
             if (message.text or "").startswith("sticker:"):
                 self.app.tasks["chatbridge.send_sticker"].delay(
-                    message.channel.value, config, customer,
+                    message.channel.value, customer,
                     None, message.text.split(":", 1)[1],
                     message.external_id)
             elif message.type.value == "voice" and message.media \
                     and message.media.local_path:
                 import os
                 self.app.tasks["chatbridge.send_voice"].delay(
-                    message.channel.value, config, customer,
+                    message.channel.value, customer,
                     message.media.local_path,
                     os.path.basename(message.media.local_path),
                     message.media.mime_type, message.external_id)
             elif message.media and message.media.local_path:
                 self.app.tasks["chatbridge.send_media"].delay(
-                    message.channel.value, config, customer,
+                    message.channel.value, customer,
                     message.media.local_path, message.text,
                     message.external_id)
             else:
                 self.app.tasks["chatbridge.send_text"].delay(
-                    message.channel.value, config, customer,
+                    message.channel.value, customer,
                     message.text or "", message.external_id)
             recovered += 1
         if recovered and state.metrics:

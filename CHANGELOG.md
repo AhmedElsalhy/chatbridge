@@ -6,6 +6,21 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.4.0] - 2027-01-02
+
+### Changed
+- Task payloads carry only the channel name; the worker reads
+  credentials from its own setup, so tokens never enter the
+  broker, dead-letter queue, or Flower. Restart workers when
+  upgrading so old and new payloads do not mix.
+
+### Added
+- Startup warning when a channel has no webhook secret.
+
+### Fixed
+- The WAHA API key is sent only to the WAHA host when
+  downloading media, never to a payload-supplied URL.
+
 ## [0.3.4] - 2027-01-02
 
 ### Fixed

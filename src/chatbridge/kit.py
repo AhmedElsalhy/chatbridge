@@ -18,6 +18,10 @@
 """
 from __future__ import annotations
 
+import logging
+
+log = logging.getLogger(__name__)
+
 from pathlib import Path
 
 from .core.contracts import Customer, Media, Message
@@ -59,6 +63,15 @@ class ChatBridge:
         self._flower_password = flower_password
         self.channels = channels
         self._configs = channel_configs
+        for name, config in (channel_configs or {}).items():
+            if not (config.get("webhook_secret")
+                    or config.get("app_secret")):
+                log.warning(
+                    "Channel %s has no webhook secret: forged "
+                    "webhooks will be accepted. Set %s before "
+                    "production.", name,
+                    "webhook_secret" if name == "whatsapp"
+                    else "app_secret")
         if storage is None:
             if not database_url:
                 raise ValueError(
@@ -278,7 +291,7 @@ class ChatBridge:
             return None
         name = customer.channel.value
         return self.celery.chatbridge_send_text.delay(
-            name, self._configs[name], customer_payload(customer), text,
+            name, customer_payload(customer), text,
             external_id)
 
     def send_media(self, customer: Customer, file_path: str | Path,
@@ -299,7 +312,7 @@ class ChatBridge:
             return None
         name = customer.channel.value
         return self.celery.chatbridge_send_media.delay(
-            name, self._configs[name], customer_payload(customer),
+            name, customer_payload(customer),
             str(file_path), caption, external_id)
 
     def send_sticker(self, customer: Customer,
@@ -327,7 +340,7 @@ class ChatBridge:
             return None
         name = customer.channel.value
         return self.celery.chatbridge_send_sticker.delay(
-            name, self._configs[name], customer_payload(customer),
+            name, customer_payload(customer),
             str(file_path) if file_path else None, sticker_id,
             external_id)
 
@@ -340,7 +353,7 @@ class ChatBridge:
         message (StoredMessage.message.external_id)."""
         name = customer.channel.value
         return self.celery.chatbridge_send_reaction.delay(
-            name, self._configs[name], customer_payload(customer),
+            name, customer_payload(customer),
             message_external_id, emoji)
 
     def send_voice(self, customer: Customer, file_data: bytes,
@@ -370,5 +383,5 @@ class ChatBridge:
             return None
         name = customer.channel.value
         return self.celery.chatbridge_send_voice.delay(
-            name, self._configs[name], customer_payload(customer),
+            name, customer_payload(customer),
             str(path), Path(filename).name, mime_type, external_id)

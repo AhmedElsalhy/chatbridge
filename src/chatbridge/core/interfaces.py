@@ -42,7 +42,7 @@ class ChannelAdapter(ABC):
         raise NotImplementedError(
             f"{type(self).__name__} does not support reactions")
 
-    def media_headers(self) -> dict:
+    def media_headers(self, url: str = "") -> dict:
         """Headers for downloading incoming media URLs, when the
         channel protects them (WAHA serves files behind its API key)."""
         return {}

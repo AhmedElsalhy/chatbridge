@@ -119,7 +119,7 @@ def test_stuck_send_recovery(tmp_path):
     app.tasks["chatbridge.send_text"].delay = \
         lambda *args: requeued.append(args)
     assert app.tasks["chatbridge.recover_stuck"].run() == 1
-    assert requeued[0][3] == "hello"
+    assert requeued[0][2] == "hello"
     assert storage.list_stuck_outgoing(300) == []
 
 

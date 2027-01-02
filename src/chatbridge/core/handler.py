@@ -222,7 +222,7 @@ class MessageHandler:
         try:
             import requests
             response = requests.get(media.url, timeout=30,
-                                    headers=adapter.media_headers())
+                                    headers=adapter.media_headers(media.url))
             response.raise_for_status()
             local_path = self._media_store.save(
                 media.filename or "file", response.content)
