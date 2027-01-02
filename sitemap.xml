@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+    <url>
+         <loc>https://ahmedelsalhy.github.io/chatbridge/</loc>
+         <lastmod>2027-01-02</lastmod>
+    </url>
+    <url>
+         <loc>https://ahmedelsalhy.github.io/chatbridge/api/</loc>
+         <lastmod>2027-01-02</lastmod>
+    </url>
+    <url>
+         <loc>https://ahmedelsalhy.github.io/chatbridge/changelog/</loc>
+         <lastmod>2027-01-02</lastmod>
+    </url>
+    <url>
+         <loc>https://ahmedelsalhy.github.io/chatbridge/channels/</loc>
+         <lastmod>2027-01-02</lastmod>
+    </url>
+    <url>
+         <loc>https://ahmedelsalhy.github.io/chatbridge/configuration/</loc>
+         <lastmod>2027-01-02</lastmod>
+    </url>
+    <url>
+         <loc>https://ahmedelsalhy.github.io/chatbridge/getting-started/</loc>
+         <lastmod>2027-01-02</lastmod>
+    </url>
+    <url>
+         <loc>https://ahmedelsalhy.github.io/chatbridge/operations/</loc>
+         <lastmod>2027-01-02</lastmod>
+    </url>
+</urlset>
