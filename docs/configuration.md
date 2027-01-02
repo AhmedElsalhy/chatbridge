@@ -15,6 +15,7 @@ your project is baked into the package.
 | `media_retention_days` | `30` | Beat deletes media files older than this |
 | `celery_options` | `None` | Any tuning knob below |
 | `flower_username` / `flower_password` | `None` | Flower basic-auth credentials |
+| `pool_size` / `max_overflow` | `5` / `10` | Database connection pool per process |
 
 ## Celery tuning
 

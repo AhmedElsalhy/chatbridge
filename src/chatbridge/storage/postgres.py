@@ -27,10 +27,16 @@ __all__ = ["PostgresStorage", "Base", "CustomerRow", "MessageRow"]
 class PostgresStorage:
     """Implements the core Storage protocol."""
 
-    def __init__(self, database_url: str, create_tables: bool = True) -> None:
+    def __init__(self, database_url: str, create_tables: bool = True,
+                 pool_size: int = 5, max_overflow: int = 10):
         """Connect to the database and create the package tables."""
-        self._engine = create_engine(database_url, pool_pre_ping=True,
-                              pool_recycle=1800)
+        pool_kwargs = ({"pool_size": pool_size,
+                        "max_overflow": max_overflow}
+                       if database_url.startswith("postgresql")
+                       else {})
+        self._engine = create_engine(
+            database_url, pool_pre_ping=True, pool_recycle=1800,
+            **pool_kwargs)
         self._sessions = sessionmaker(bind=self._engine,
                                       expire_on_commit=False)
         if create_tables:
@@ -51,6 +57,15 @@ class PostgresStorage:
                     conn.execute(text(
                         f"ALTER TABLE chatbridge_messages "
                         f"ADD COLUMN {column} {ddl}"))
+        with self._engine.begin() as conn:
+            conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS "
+                "ix_chatbridge_messages_customer_time "
+                "ON chatbridge_messages (customer_id, timestamp)"))
+            conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS "
+                "ix_chatbridge_messages_status_time "
+                "ON chatbridge_messages (status, status_updated_at)"))
 
     # --- Writing ---------------------------------------------------
 
@@ -99,11 +114,12 @@ class PostgresStorage:
                 .join(latest, latest.c.customer_id == CustomerRow.id)
                 .order_by(latest.c.last_at.desc())
                 .limit(limit).offset(offset)).all()
+            previews = MessageModel.latest_previews(
+                session, [customer.id for customer, _ in rows])
             return [Conversation(
                         id=customer.id,
                         customer=CustomerModel.to_contract(customer),
-                        last_message=MessageModel.latest_preview(
-                            session, customer.id),
+                        last_message=previews.get(customer.id),
                         last_message_at=last_at)
                     for customer, last_at in rows]
 

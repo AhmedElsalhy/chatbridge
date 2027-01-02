@@ -41,7 +41,9 @@ class ChatBridge:
                  celery_options: dict | None = None,
                  storage: Storage | None = None,
                  flower_username: str | None = None,
-                 flower_password: str | None = None) -> None:
+                 flower_password: str | None = None,
+                 pool_size: int = 5,
+                 max_overflow: int = 10) -> None:
         """storage: bring your own database by implementing the
         Storage protocol; omit it and the bundled PostgreSQL storage
         is built from database_url. celery_options overrides any
@@ -60,7 +62,8 @@ class ChatBridge:
                 raise ValueError(
                     "pass database_url for the bundled storage, "
                     "or storage= with your own Storage implementation")
-            storage = PostgresStorage(database_url)
+            storage = PostgresStorage(database_url, pool_size=pool_size,
+                                      max_overflow=max_overflow)
         self.storage = storage
         self.media_root = Path(media_root)
         self.media = LocalMediaStore(media_root)

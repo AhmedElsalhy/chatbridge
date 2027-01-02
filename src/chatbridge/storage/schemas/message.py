@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import (DateTime, ForeignKey, String, Text,
+from sqlalchemy import (DateTime, ForeignKey, Index, String, Text,
                         UniqueConstraint)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -18,7 +18,13 @@ if TYPE_CHECKING:
 class MessageRow(Base):
     """One row of the chatbridge_messages table."""
     __tablename__ = "chatbridge_messages"
-    __table_args__ = (UniqueConstraint("channel", "external_id"),)
+    __table_args__ = (
+        UniqueConstraint("channel", "external_id"),
+        Index("ix_chatbridge_messages_customer_time",
+              "customer_id", "timestamp"),
+        Index("ix_chatbridge_messages_status_time",
+              "status", "status_updated_at"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     channel: Mapped[str] = mapped_column(String(32), index=True)

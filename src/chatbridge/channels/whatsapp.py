@@ -17,6 +17,7 @@ from pathlib import Path
 import requests
 
 from ..core.interfaces import ChannelAdapter
+from ..services.cache import TtlCache
 from ..core.contracts import Customer, Media, Message
 from ..core.enums import Channel, Direction, MessageType
 
@@ -38,6 +39,7 @@ class WhatsAppWAHA(ChannelAdapter):
         self._api_key = api_key
         self._secret = webhook_secret
         self._timeout = timeout
+        self._lid_cache = TtlCache()
 
     # -- webhook ---------------------------------------------------------
     def verify_webhook(self, body: bytes, signature: str | None) -> bool:
@@ -139,8 +141,17 @@ class WhatsAppWAHA(ChannelAdapter):
         return None
 
     def _phone_by_lid(self, lid: str) -> str | None:
-        """LID -> phone. Works only when the number is known to the
-        account (e.g. a saved contact); otherwise WAHA returns no pn."""
+        """LID -> phone, cached per customer. Works only when the
+        number is known to the account (e.g. a saved contact);
+        otherwise WAHA returns no pn."""
+        if self._lid_cache.has(lid):
+            return self._lid_cache.get(lid)
+        phone = self._lookup_phone_by_lid(lid)
+        self._lid_cache.set(lid, phone)
+        return phone
+
+    def _lookup_phone_by_lid(self, lid: str) -> str | None:
+        """Ask WAHA for the phone number behind one LID."""
         try:
             resp = requests.get(f"{self._base}/api/{self._session}/lids/{lid}",
                                 headers=self._headers(), timeout=15)

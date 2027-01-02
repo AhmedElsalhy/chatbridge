@@ -71,13 +71,23 @@ class MessageModel:
                 .group_by(MessageRow.customer_id).subquery())
 
     @staticmethod
-    def latest_preview(session: Session, customer_id: int) -> str | None:
-        """Return the text of a customer's most recent message."""
-        return session.scalar(
-            select(MessageRow.text)
-            .where(MessageRow.customer_id == customer_id)
-            .order_by(MessageRow.timestamp.desc(),
-                      MessageRow.id.desc()).limit(1))
+    def latest_previews(session: Session,
+                        customer_ids: list[int]) -> dict[int, str | None]:
+        """Most recent message text per customer, in one query."""
+        if not customer_ids:
+            return {}
+        ranked = (
+            select(MessageRow.customer_id, MessageRow.text,
+                   func.row_number().over(
+                       partition_by=MessageRow.customer_id,
+                       order_by=(MessageRow.timestamp.desc(),
+                                 MessageRow.id.desc())).label("rn"))
+            .where(MessageRow.customer_id.in_(customer_ids))
+            .subquery())
+        rows = session.execute(
+            select(ranked.c.customer_id, ranked.c.text)
+            .where(ranked.c.rn == 1)).all()
+        return {customer_id: text for customer_id, text in rows}
 
     @staticmethod
     def list_for_customer(session: Session, customer_id: int,

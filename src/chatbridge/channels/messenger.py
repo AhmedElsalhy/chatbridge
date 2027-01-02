@@ -18,6 +18,7 @@ from urllib.parse import unquote, urlparse
 import requests
 
 from ..core.interfaces import ChannelAdapter
+from ..services.cache import TtlCache
 from ..core.contracts import Customer, Media, Message
 from ..core.enums import Channel, Direction, MessageType
 
@@ -42,6 +43,7 @@ class MessengerMeta(ChannelAdapter):
         self.verify_token = verify_token
         self._api = f"https://graph.facebook.com/{api_version}"
         self._timeout = timeout
+        self._name_cache = TtlCache()
 
     # -- webhook ---------------------------------------------------------
     def verify_webhook(self, body: bytes, signature: str | None) -> bool:
@@ -112,6 +114,14 @@ class MessengerMeta(ChannelAdapter):
                      mime_type=mimetypes.guess_type(filename or "")[0]), mtype
 
     def _customer_name(self, psid: str) -> str | None:
+        """Cached wrapper: one lookup per customer per hour."""
+        if self._name_cache.has(psid):
+            return self._name_cache.get(psid)
+        name = self._lookup_customer_name(psid)
+        self._name_cache.set(psid, name)
+        return name
+
+    def _lookup_customer_name(self, psid: str) -> str | None:
         """Resolve a customer's name.
 
         The profile API is tried first; when Meta gates those fields

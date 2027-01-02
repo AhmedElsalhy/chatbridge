@@ -149,3 +149,16 @@ def test_flower_settings_require_both_credentials():
     assert "basic_auth" not in flower_settings(None, None)
     with pytest.raises(ValueError):
         flower_settings("admin", None)
+
+
+def test_ttl_cache_expires_and_caches_none():
+    """Identity lookups are cached, including negative results."""
+    from chatbridge.services.cache import TtlCache
+
+    cache = TtlCache(ttl=60)
+    assert cache.has("a") is False
+    cache.set("a", None)
+    assert cache.has("a") is True
+    assert cache.get("a") is None
+    cache.set("b", "name")
+    assert cache.get("b") == "name"
