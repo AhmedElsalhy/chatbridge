@@ -63,6 +63,7 @@ src/chatbridge/
 ```bash
 pip install "chatbridge-kit[flask]"
 # or [fastapi] instead of [flask]
+# add [flower] for the monitoring UI: "chatbridge-kit[flask,flower]"
 ```
 
 See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
@@ -87,6 +88,8 @@ chatbridge = ChatBridge(
     broker_url="amqp://guest:guest@localhost//",
     backend_url="redis://localhost:6379/0",
     media_root="media",
+    # Optional Flower monitoring UI credentials:
+    # flower_username="admin", flower_password="...",
 )
 
 @chatbridge.on_message
@@ -118,6 +121,18 @@ celery -A your_module:celery_app beat
 
 Point WAHA's webhook at `/webhooks/whatsapp` (event: `message.any`) and
 Meta's at `/webhooks/messenger`.
+
+Monitoring (optional, needs the `flower` extra and the credentials
+above), as its own process:
+
+```python
+# run_flower.py
+from your_module import chatbridge
+
+if __name__ == "__main__":
+    chatbridge.run_flower()          # http://127.0.0.1:5555
+    # chatbridge.run_flower(port=5556, address="0.0.0.0")
+```
 
 Sending:
 
