@@ -26,6 +26,7 @@ class SqliteStorage:
                 customer_id INTEGER, direction TEXT, type TEXT, text TEXT,
                 media_path TEXT, media_mime TEXT,
                 status TEXT DEFAULT 'pending', status_updated_at TEXT,
+                provider_id TEXT,
                 timestamp TEXT,
                 UNIQUE(channel, external_id));
             CREATE TABLE IF NOT EXISTS reactions (
@@ -126,11 +127,17 @@ class SqliteStorage:
         self.db.commit()
         return cursor.rowcount == 1
 
-    def update_external_id(self, old, new):
+    def set_provider_id(self, external_id, provider_id):
         self.db.execute(
-            "UPDATE messages SET external_id = ? WHERE external_id = ?",
-            (new, old))
+            "UPDATE messages SET provider_id = ? WHERE external_id = ?",
+            (provider_id, external_id))
         self.db.commit()
+
+    def provider_id_for(self, external_id):
+        row = self.db.execute(
+            "SELECT provider_id FROM messages WHERE external_id = ?",
+            (external_id,)).fetchone()
+        return (row[0] if row and row[0] else external_id)
 
     def save_reaction(self, reaction):
         if not reaction.emoji:

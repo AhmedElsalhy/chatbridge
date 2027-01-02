@@ -95,8 +95,13 @@ class Storage(Protocol):
         """Record an outgoing message's delivery status."""
         ...
 
-    def update_external_id(self, old: str, new: str) -> None:
-        """Replace our generated id with the provider's message id."""
+    def set_provider_id(self, external_id: str,
+                        provider_id: str) -> None:
+        """Record the provider's message id for an outgoing row."""
+        ...
+
+    def provider_id_for(self, external_id: str) -> str:
+        """Provider id reactions should target for this message."""
         ...
 
     def save_reaction(self, reaction: Reaction) -> None:

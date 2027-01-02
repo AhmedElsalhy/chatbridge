@@ -75,6 +75,33 @@ class MessageModel:
             .values(external_id=new))
 
     @staticmethod
+    def set_provider_id(session: Session, external_id: str,
+                        provider_id: str) -> None:
+        """Record the provider's message id for an outgoing row."""
+        session.execute(
+            update(MessageRow)
+            .where(MessageRow.external_id == external_id)
+            .values(provider_id=provider_id))
+
+    @staticmethod
+    def provider_id_for(session: Session, external_id: str) -> str:
+        """Provider id for our external id, or the id itself when
+        the message came from the provider (incoming) already."""
+        found = session.scalar(
+            select(MessageRow.provider_id)
+            .where(MessageRow.external_id == external_id))
+        return found or external_id
+
+    @staticmethod
+    def external_id_for_provider(session: Session,
+                                 provider_id: str) -> str:
+        """Our stable external id for a provider message id."""
+        found = session.scalar(
+            select(MessageRow.external_id)
+            .where(MessageRow.provider_id == provider_id))
+        return found or provider_id
+
+    @staticmethod
     def set_media_path(session: Session, external_id: str,
                        media_path: str,
                        media_mime: str | None = None) -> None:

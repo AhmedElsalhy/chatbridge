@@ -43,6 +43,10 @@ class MessageRow(Base):
     status: Mapped[str] = mapped_column(String(16), default="pending")
     status_updated_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True))
+    # The provider's own message id, learned after sending. Our
+    # external_id stays stable so UI references never go stale;
+    # reactions resolve through this column.
+    provider_id: Mapped[str | None] = mapped_column(String(255))
     timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
     customer: Mapped["CustomerRow"] = relationship(back_populates="messages")

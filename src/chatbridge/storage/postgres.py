@@ -54,6 +54,7 @@ class PostgresStorage:
         additions = {
             "status": "VARCHAR(16) DEFAULT 'pending'",
             "status_updated_at": "TIMESTAMP WITH TIME ZONE",
+            "provider_id": "VARCHAR(255)",
         }
         for column, ddl in additions.items():
             if column not in columns:
@@ -106,16 +107,31 @@ class PostgresStorage:
             MessageModel.set_status(session, external_id, status)
             session.commit()
 
-    def update_external_id(self, old: str, new: str) -> None:
-        """Replace our generated id with the provider's message id."""
+    def set_provider_id(self, external_id: str,
+                        provider_id: str) -> None:
+        """Record the provider's message id for an outgoing row."""
         with self._sessions() as session:
-            MessageModel.update_external_id(session, old, new)
+            MessageModel.set_provider_id(session, external_id, provider_id)
             session.commit()
 
-    def save_reaction(self, reaction: Reaction) -> None:
-        """Store or remove (emoji None) one actor's reaction."""
+    def provider_id_for(self, external_id: str) -> str:
+        """Provider id reactions should target for this message."""
         with self._sessions() as session:
-            ReactionModel.save(session, reaction)
+            return MessageModel.provider_id_for(session, external_id)
+
+    def save_reaction(self, reaction: Reaction) -> None:
+        """Store or remove (emoji None) one actor's reaction.
+
+        Provider webhooks name the message by provider id; it is
+        mapped back to our stable external id so the read API can
+        attach the reaction to the stored message."""
+        from dataclasses import replace
+
+        with self._sessions() as session:
+            stable = MessageModel.external_id_for_provider(
+                session, reaction.message_external_id)
+            ReactionModel.save(session, replace(
+                reaction, message_external_id=stable))
             session.commit()
 
     def list_reactions(self, channel: Channel,

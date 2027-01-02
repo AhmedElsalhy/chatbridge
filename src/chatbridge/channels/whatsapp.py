@@ -28,11 +28,25 @@ _IGNORED_SUFFIXES = ("@g.us", "@newsletter", "@broadcast", "status@broadcast")
 
 
 def _message_id(result: dict) -> str:
-    """WAHA returns the id as a string or an object with _serialized."""
+    """Extract the serialized message id from a WAHA send response.
+
+    Engines differ: a plain string, an object with _serialized, or
+    a Baileys-style key {id, remoteJid, fromMe} that has to be
+    assembled into the serialized form reactions expect."""
     value = result.get("id")
     if isinstance(value, dict):
-        return str(value.get("_serialized") or value.get("id") or "")
-    return str(value or "")
+        serialized = value.get("_serialized") or value.get("id")
+        if serialized:
+            return str(serialized)
+    elif value:
+        return str(value)
+    key = result.get("key") or (result.get("_data") or {}).get("key") or {}
+    if key.get("id") and key.get("remoteJid"):
+        from_me = "true" if key.get("fromMe") else "false"
+        return f"{from_me}_{key['remoteJid']}_{key['id']}"
+    log.warning("WAHA send response carried no message id: %s",
+                sorted(result)[:10])
+    return ""
 
 
 class WhatsAppWAHA(ChannelAdapter):

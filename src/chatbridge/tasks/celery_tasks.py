@@ -198,8 +198,7 @@ class _SendTask(_ChatbridgeTask):
             self.retry_later(exc)
         if storage is not None and external_id:
             if result:
-                storage.update_external_id(external_id, result)
-                external_id = result
+                storage.set_provider_id(external_id, result)
             storage.set_status(external_id, "sent")
         if self.state.metrics:
             self.state.metrics.incr("outgoing_sent")
@@ -336,9 +335,13 @@ class SendReactionTask(_ChatbridgeTask):
             emoji: str | None = None) -> str:
         """Send the reaction and record it locally."""
         cust = _customer(customer)
+        target = message_external_id
+        if self.state.storage is not None:
+            target = self.state.storage.provider_id_for(
+                message_external_id)
         try:
             build_adapter(channel_name, adapter_config).send_reaction(
-                cust, message_external_id, emoji)
+                cust, target, emoji)
         except PermanentSendError as exc:
             log.error("Permanent reaction failure on %s (%s)",
                       channel_name, exc)

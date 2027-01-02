@@ -117,11 +117,17 @@ class SqliteStorage:
     def reset_stuck_outgoing(self, external_id, older_than_seconds):
         return False
 
-    def update_external_id(self, old, new):
+    def set_provider_id(self, external_id, provider_id):
         self.db.execute(
-            "UPDATE messages SET external_id = ? WHERE external_id = ?",
-            (new, old))
+            "UPDATE messages SET provider_id = ? WHERE external_id = ?",
+            (provider_id, external_id))
         self.db.commit()
+
+    def provider_id_for(self, external_id):
+        row = self.db.execute(
+            "SELECT provider_id FROM messages WHERE external_id = ?",
+            (external_id,)).fetchone()
+        return (row[0] if row and row[0] else external_id)
 
     def save_reaction(self, reaction):
         if not reaction.emoji:
