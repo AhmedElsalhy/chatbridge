@@ -1,0 +1,36 @@
+# API reference
+
+## ChatBridge
+
+| Method | Meaning |
+|---|---|
+| `on_message(hook)` | Register a callback for each newly stored incoming message |
+| `handle_webhook(channel, payload, body, signature)` | Verify, filter, and queue one webhook; `False` on bad signature |
+| `send_text(customer, text)` | Queue an outgoing text message |
+| `send_media(customer, path, caption=None)` | Queue an outgoing file/photo |
+| `send_voice(customer, data, filename, mime)` | Convert and queue a voice note |
+| `list_conversations(limit=50, offset=0)` | Inbox threads, newest activity first |
+| `list_messages(conversation_id, limit=50, before_id=None)` | One page of a thread, oldest first |
+| `get_customer(conversation_id)` | The customer behind a conversation id |
+| `metrics()` | Counters plus queue depths |
+| `health()` | Database, Redis, queues, live worker count |
+| `run_flower(port=5555, address="127.0.0.1")` | Start the Flower UI (blocking) |
+| `celery` | The Celery app, for worker/Beat commands |
+
+## Contracts
+
+Frozen dataclasses shared by every layer: `Customer` (channel,
+external_id, name, phone), `Media` (type, url, mime_type, filename,
+local_path), `Message` (channel, external_id, customer, direction,
+type, text, media, timestamp), `Conversation` (id, customer,
+last_message, last_message_at), and `StoredMessage` (id, message,
+status). Enums: `Channel`, `Direction`, `MessageType`.
+
+## Interfaces
+
+- `ChannelAdapter` — one messaging channel. Implement
+  `parse_webhook`, `verify_webhook`, `send_text`, `send_media`;
+  override `is_relevant` to drop events before queueing.
+- `Storage` — persistence protocol; the bundled PostgreSQL
+  implementation satisfies it, or bring your own.
+- `CustomerLock` — per-customer serialization across workers.
