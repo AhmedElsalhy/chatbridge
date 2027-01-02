@@ -244,6 +244,17 @@ stuck-send recovery).
 MIT
 
 
+## Required webhook subscriptions
+
+Subscribe only to what the package reads; everything else is
+noise your server has to absorb:
+
+- **WAHA session webhook:** `message.any` and `message.reaction`.
+- **Meta app webhook fields:** `messages` and
+  `message_reactions`. Fields such as `message_deliveries`,
+  `message_reads`, `message_echoes`, `messaging_postbacks`, and
+  `feed` are not read by chatbridge.
+
 ## Reactions
 
 Reactions are stored per actor (`customer` / `me`) in
