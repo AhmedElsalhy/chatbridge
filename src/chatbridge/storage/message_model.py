@@ -6,8 +6,6 @@ atomic. The table shape lives in schemas/message.py.
 """
 from __future__ import annotations
 
-import os
-
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import func, select, update
@@ -141,7 +139,6 @@ class MessageModel:
                 type=MessageType(row.type), text=row.text,
                 media=Media(type=MessageType(row.type),
                             mime_type=row.media_mime,
-                            filename=os.path.basename(row.media_path),
                             local_path=row.media_path)
                 if row.media_path else None,
                 timestamp=row.timestamp))
