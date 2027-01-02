@@ -6,6 +6,13 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.3] - 2027-01-02
+
+### Fixed
+- PostgreSQL connections fail fast (5s connect timeout, TCP
+  keepalives, 30s statement timeout) instead of hanging a task
+  until its soft time limit on a dead connection.
+
 ## [0.3.2] - 2027-01-02
 
 ### Fixed

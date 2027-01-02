@@ -40,10 +40,20 @@ class PostgresStorage:
     def __init__(self, database_url: str, create_tables: bool = True,
                  pool_size: int = 5, max_overflow: int = 10):
         """Connect to the database and create the package tables."""
+        is_postgres = database_url.startswith("postgresql")
         pool_kwargs = ({"pool_size": pool_size,
-                        "max_overflow": max_overflow}
-                       if database_url.startswith("postgresql")
-                       else {})
+                        "max_overflow": max_overflow,
+                        # Dead connections must fail fast, never hang
+                        # a task until its soft time limit.
+                        "connect_args": {
+                            "connect_timeout": 5,
+                            "keepalives": 1,
+                            "keepalives_idle": 30,
+                            "keepalives_interval": 10,
+                            "keepalives_count": 3,
+                            "options": "-c statement_timeout=30000",
+                        }}
+                       if is_postgres else {})
         self._engine = create_engine(
             database_url, pool_pre_ping=True, pool_recycle=1800,
             **pool_kwargs)
