@@ -13,8 +13,19 @@ photos, files, and voice notes on both channels.
 ## Design
 
 - **Framework-agnostic core.** Data contracts, one adapter interface, and
-  a single shared pipeline: verify signature → parse → dedupe → store →
-  project hook. The core knows nothing about Flask, FastAPI, or SQL.
+  a single shared pipeline: verify signature → queue → parse → dedupe →
+  store → project hook. The core knows nothing about Flask, FastAPI, or SQL.
+- **Ack first, work in the queue.** A webhook only verifies its signature
+  and queues the payload on `chatbridge.incoming`, answering 200 at once;
+  the worker parses, downloads media, stores, and runs project hooks.
+  Outgoing sends and media cleanup run on `chatbridge.outgoing`, so a
+  burst in one direction never blocks the other. One worker consumes
+  both queues; run separate workers per queue to scale them apart.
+  A per-customer Redis lock serializes storing and announcing one
+  customer's messages across workers, so parallel workers cannot
+  create duplicate customers or announce out of order; the
+  `(channel, external_id)` unique constraint deduplicates redelivered
+  webhooks.
 - **SOLID, no duplication.** Adding a channel means implementing
   `ChannelAdapter`; the handler, storage, and tasks never change.
 - **Bundled storage, replaceable.** Customers and messages live in
@@ -36,9 +47,9 @@ src/chatbridge/
 ├── channels/      # whatsapp.py (WAHA), messenger.py (Meta)
 ├── storage/       # schemas/ (one file per table), *_model.py logic,
 │                  # postgres.py coordinator, local_media.py
-├── tasks/         # celery_tasks.py (send queue + media cleanup)
+├── tasks/         # celery_tasks.py (incoming/outgoing queues + cleanup)
 ├── integrations/  # flask.py, fastapi.py webhook mounts
-├── services/      # voice.py (voice-note conversion)
+├── services/      # voice.py (conversion), locking.py (customer lock)
 └── kit.py         # ChatBridge facade
 ```
 
@@ -78,7 +89,7 @@ chatbridge = ChatBridge(
 @chatbridge.on_message
 def handle(message):
     # Your project logic: auto-reply, classification, CRM sync...
-    chatbridge.send_text(message.customer, "تمام، وصلت رسالتك")
+    chatbridge.send_text(message.customer, "Got it, thanks!")
 ```
 
 Mount the webhooks (one line each):
@@ -93,7 +104,9 @@ from chatbridge.integrations.fastapi import chatbridge_router
 app.include_router(chatbridge_router(chatbridge), prefix="/webhooks")
 ```
 
-Run the worker and scheduler:
+Run the worker and scheduler (the worker consumes both queues;
+add `-Q chatbridge.incoming` or `-Q chatbridge.outgoing` to split them
+across worker processes):
 
 ```bash
 celery -A your_module:celery_app worker
@@ -124,9 +137,14 @@ for stored in chatbridge.list_messages(conversation_id):
 customer = chatbridge.get_customer(conversation_id)
 ```
 
+Reads are paginated: `list_conversations(limit=50, offset=0)` and
+`list_messages(conversation_id, limit=50, before_id=None)`, where
+`before_id` is the oldest message id of the current page.
+
 Bring your own database: implement the `Storage` protocol
 (`save_message`, `message_exists`, `list_conversations`,
-`list_messages`, `get_customer`, `claim_outgoing`, `set_status`) and
+`list_messages`, `get_customer`, `claim_outgoing`, `set_status`,
+`list_stuck_outgoing`, `reset_stuck_outgoing`) and
 pass it as `ChatBridge(..., storage=MyStorage())` instead of
 `database_url`. The worker uses the same object for the outgoing
 status claim, so idempotent sending keeps working.
@@ -147,7 +165,30 @@ chatbridge = ChatBridge(..., celery_options={"max_retries": 5,
 
 Available options: `max_retries`, `retry_delay`, `acks_late`,
 `reject_on_worker_lost`, `prefetch_multiplier`, `soft_time_limit`,
-`time_limit`, `result_expires`, `max_tasks_per_child`, `queue_name` (default `chatbridge`).
+`time_limit`, `result_expires`, `max_tasks_per_child`, `queue_name` (default `chatbridge`, giving the queues
+`chatbridge.incoming` and `chatbridge.outgoing`), and the customer-lock
+knobs `lock_url` (default: the Redis backend URL), `lock_expire`
+(default 60s), `lock_blocking_timeout` (default 15s), plus
+`rate_limits`, `dead_letter`, and `stuck_after` (see Operations).
+
+## Operations
+
+- **Dead letters.** A task that exhausts its retries is published to
+  the `chatbridge.dead` queue with its payload, error, and failure
+  time, for inspection and manual replay (`dead_letter=False` in
+  `celery_options` turns this off).
+- **Send rate limits.** Per channel, shared across workers through a
+  Redis token bucket: `celery_options={"rate_limits":
+  {"whatsapp": "10/s", "messenger": "25/s"}}`. Unset means unlimited.
+- **Stuck-send recovery.** Beat requeues outgoing messages stuck in
+  `sending` for over `stuck_after` seconds (default 300, `0` turns
+  it off), covering a worker that died after claiming a row. If the
+  original send did reach the customer, the requeue duplicates it;
+  that is the loss-versus-duplication trade-off the knob controls.
+- **Metrics and health.** `chatbridge.metrics()` returns Redis
+  counters (stored, duplicate, sent, failed, dead-lettered,
+  recovered) plus queue depths; `chatbridge.health()` reports
+  database, Redis, queue depths, and live worker count.
 
 ## Notes from live testing
 
@@ -168,8 +209,11 @@ Available options: `max_retries`, `retry_delay`, `acks_late`,
 python -m pytest tests/
 ```
 
-28 tests cover the handler pipeline, both channel adapters, storage,
-voice conversion, and Celery defaults/idempotent claiming.
+39 tests cover the handler pipeline, both channel adapters, storage,
+voice conversion, Celery defaults/idempotent claiming, the queued
+incoming webhook path with its two queues, and the production
+hardening (pagination, dead letters, rate limits, metrics/health,
+stuck-send recovery).
 
 ## License
 

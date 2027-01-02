@@ -46,12 +46,17 @@ class Storage(Protocol):
         """True when this channel message is already stored."""
         ...
 
-    def list_conversations(self) -> list[Conversation]:
-        """Every customer thread, newest activity first."""
+    def list_conversations(self, limit: int = 50,
+                           offset: int = 0) -> list[Conversation]:
+        """Customer threads, newest activity first, one page at a time."""
         ...
 
-    def list_messages(self, conversation_id: int) -> list[StoredMessage]:
-        """One thread's messages, oldest first."""
+    def list_messages(self, conversation_id: int, limit: int = 50,
+                      before_id: int | None = None) -> list[StoredMessage]:
+        """The newest page of a thread, oldest first within the page.
+
+        Pass the oldest id of the current page as before_id to load
+        the page before it."""
         ...
 
     def get_customer(self, conversation_id: int) -> Customer | None:
@@ -67,6 +72,15 @@ class Storage(Protocol):
         """Record an outgoing message's delivery status."""
         ...
 
+    def list_stuck_outgoing(self, older_than_seconds: int) -> list[StoredMessage]:
+        """Outgoing messages stuck in sending past the given age."""
+        ...
+
+    def reset_stuck_outgoing(self, external_id: str,
+                             older_than_seconds: int) -> bool:
+        """Atomically move one stuck sending message back to failed."""
+        ...
+
 
 @runtime_checkable
 class MediaStore(Protocol):
@@ -77,3 +91,16 @@ class MediaStore(Protocol):
 
     def delete_older_than(self, days: int) -> int:
         """Remove files older than `days`. Returns how many were removed."""
+
+
+@runtime_checkable
+class CustomerLock(Protocol):
+    """Serializes work per customer across worker processes.
+
+    acquire() returns a context manager held while one customer's
+    message is stored and announced. The bundled implementation is
+    Redis-backed (services/locking.py)."""
+
+    def acquire(self, channel: str, external_id: str):
+        """Hold this customer's lock for the duration of the block."""
+        ...

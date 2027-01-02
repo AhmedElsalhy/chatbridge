@@ -20,14 +20,22 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   OGG/Opus for WhatsApp and MP3 for Messenger (FFmpeg required), stores
   the outgoing audio message, and queues the send.
 - Read API: `list_conversations`, `list_messages`, and `get_customer`,
-  so inbox UIs do not query the package tables directly.
+  so inbox UIs do not query the package tables directly. Reads are
+  paginated (`limit`/`offset`, and `before_id` for message pages).
+- Operations: dead-letter queue for tasks that exhaust retries,
+  per-channel send rate limits (Redis token bucket), stuck-send
+  recovery for rows left in `sending`, and `metrics()` / `health()`
+  reporting counters, queue depths, and worker liveness.
 - Bring-your-own storage: pass `storage=` with any implementation of
   the `Storage` protocol instead of `database_url`. A complete SQLite
   implementation is in `examples/custom_storage_sqlite.py`.
 - Celery tuning through `celery_options` (retries, acknowledgement,
   prefetch, time limits, result expiry, worker recycling, queue name),
-  with production-oriented defaults. The default queue is now named
-  `chatbridge`.
+  with production-oriented defaults. Incoming webhooks are verified,
+  queued, and processed by the worker; incoming and outgoing work use
+  separate queues, `chatbridge.incoming` and `chatbridge.outgoing`,
+  with a per-customer Redis lock serializing storage and hooks across
+  workers.
 - Idempotent queued sends: outgoing messages carry a delivery status
   (`pending` / `sending` / `sent` / `failed`) and are claimed
   atomically before sending, so a redelivered task cannot send twice.

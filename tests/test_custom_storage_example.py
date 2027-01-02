@@ -60,7 +60,7 @@ class SqliteStorage:
             "SELECT 1 FROM messages WHERE channel = ? AND external_id = ?",
             (channel.value, external_id)).fetchone() is not None
 
-    def list_conversations(self):
+    def list_conversations(self, limit=50, offset=0):
         rows = self.db.execute("""
             SELECT c.id, c.channel, c.external_id, c.name, c.phone,
                    (SELECT text FROM messages WHERE customer_id = c.id
@@ -74,7 +74,7 @@ class SqliteStorage:
             last_message=r[5],
             last_message_at=datetime.fromisoformat(r[6])) for r in rows]
 
-    def list_messages(self, conversation_id):
+    def list_messages(self, conversation_id, limit=50, before_id=None):
         customer = self.get_customer(conversation_id)
         if customer is None:
             return []
@@ -104,6 +104,12 @@ class SqliteStorage:
             " AND status IN ('pending', 'failed')", (external_id,))
         self.db.commit()
         return cursor.rowcount == 1
+
+    def list_stuck_outgoing(self, older_than_seconds):
+        return []
+
+    def reset_stuck_outgoing(self, external_id, older_than_seconds):
+        return False
 
     def set_status(self, external_id, status):
         self.db.execute(

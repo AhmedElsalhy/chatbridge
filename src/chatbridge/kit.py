@@ -14,20 +14,20 @@
 
     @kit.on_message
     def handle(message):
-        kit.send_text(message.customer, "تمام، وصلت رسالتك")
+        kit.send_text(message.customer, "Got it, thanks!")
 """
 from __future__ import annotations
 
 from pathlib import Path
 
-from .core.handler import MessageHandler, MessageHook
-from .core.interfaces import ChannelAdapter, Storage
 from .core.contracts import Customer, Media, Message
 from .core.enums import Direction, MessageType
+from .core.handler import MessageHandler, MessageHook
+from .core.interfaces import ChannelAdapter, Storage
+from .services.voice import create_voice_attachment
 from .storage.local_media import LocalMediaStore
 from .storage.postgres import PostgresStorage
 from .tasks.celery_tasks import customer_payload, make_celery
-from .services.voice import create_voice_attachment
 
 
 class ChatBridge:
@@ -45,7 +45,10 @@ class ChatBridge:
         is built from database_url. celery_options overrides any
         make_celery knob: max_retries, retry_delay, acks_late,
         reject_on_worker_lost, prefetch_multiplier, soft_time_limit,
-        time_limit, result_expires, max_tasks_per_child, queue_name."""
+        time_limit, result_expires, max_tasks_per_child, queue_name,
+        plus lock_url, lock_expire, lock_blocking_timeout for the
+        per-customer Redis lock, rate_limits per channel (for example
+        {"whatsapp": "10/s"}), dead_letter, and stuck_after."""
         self.channels = channels
         self._configs = channel_configs
         if storage is None:
@@ -57,49 +60,150 @@ class ChatBridge:
         self.storage = storage
         self.media_root = Path(media_root)
         self.media = LocalMediaStore(media_root)
+        options = dict(celery_options or {})
+        self._broker_url = broker_url
+        self._queue_name = options.get("queue_name", "chatbridge")
+        lock, self.metrics_service, rate_limiter = \
+            self._build_redis_services(backend_url, options)
         self.handler = MessageHandler(channels, self.storage,
-                                      media_store=self.media)
+                                      media_store=self.media, lock=lock,
+                                      metrics=self.metrics_service)
         self.celery = make_celery(broker_url, backend_url,
                                   media_root=str(media_root),
                                   media_retention_days=media_retention_days,
                                   database_url=database_url,
                                   storage=self.storage,
-                                  **(celery_options or {}))
+                                  handler=self.handler,
+                                  metrics=self.metrics_service,
+                                  rate_limiter=rate_limiter,
+                                  channel_configs=channel_configs,
+                                  **options)
+
+    @staticmethod
+    def _build_redis_services(backend_url: str, options: dict):
+        """Build the Redis-backed lock, metrics, and rate limiter.
+
+        Knobs ride in celery_options: lock_url (defaults to the
+        backend URL), lock_expire, lock_blocking_timeout. Without a
+        Redis URL each service is a no-op and the package still works,
+        minus cross-worker locking, counters, and rate limiting."""
+        from .services.locking import NullCustomerLock, RedisCustomerLock
+        from .services.metrics import NullMetrics, RedisMetrics
+        from .services.ratelimit import NullRateLimiter, RedisRateLimiter
+        redis_url = options.pop("lock_url", backend_url)
+        expire = options.pop("lock_expire", 60)
+        blocking = options.pop("lock_blocking_timeout", 15)
+        if redis_url.startswith(("redis://", "rediss://")):
+            return (RedisCustomerLock(redis_url, expire=expire,
+                                      blocking_timeout=blocking),
+                    RedisMetrics(redis_url),
+                    RedisRateLimiter(redis_url))
+        return NullCustomerLock(), NullMetrics(), NullRateLimiter()
+
+    # --- Operations ------------------------------------------------
+
+    def _queue_depths(self) -> dict[str, int | None]:
+        """Messages waiting in each queue, None when unreachable."""
+        names = [f"{self._queue_name}.incoming",
+                 f"{self._queue_name}.outgoing",
+                 f"{self._queue_name}.dead"]
+        depths: dict[str, int | None] = {}
+        try:
+            from kombu import Connection
+            with Connection(self._broker_url) as conn:
+                channel = conn.default_channel
+                for name in names:
+                    try:
+                        _, depth, _ = channel.queue_declare(
+                            queue=name, passive=True)
+                        depths[name] = depth
+                    except Exception:
+                        depths[name] = 0
+        except Exception:
+            depths = {name: None for name in names}
+        return depths
+
+    def metrics(self) -> dict:
+        """Operational counters plus current queue depths."""
+        return {"counters": self.metrics_service.snapshot(),
+                "queues": self._queue_depths()}
+
+    def health(self) -> dict:
+        """Liveness of database, Redis, broker queues, and workers."""
+        ping = getattr(self.storage, "ping", None)
+        workers = None
+        try:
+            replies = self.celery.control.inspect(timeout=1).ping()
+            workers = len(replies or {})
+        except Exception:
+            workers = None
+        return {
+            "database": ping() if ping else None,
+            "redis": self.metrics_service.ping(),
+            "queues": self._queue_depths(),
+            "workers": workers,
+        }
 
     # --- Read API ------------------------------------------------
 
-    def list_conversations(self):
-        """Every customer thread, newest activity first."""
-        return self.storage.list_conversations()
+    def list_conversations(self, limit: int = 50, offset: int = 0):
+        """Customer threads, newest activity first, one page at a time."""
+        return self.storage.list_conversations(limit, offset)
 
-    def list_messages(self, conversation_id: int):
-        """One thread's messages, oldest first."""
-        return self.storage.list_messages(conversation_id)
+    def list_messages(self, conversation_id: int, limit: int = 50,
+                      before_id: int | None = None):
+        """The newest page of a thread, oldest first within the page.
+
+        Pass the oldest id of the current page as before_id to load
+        the page before it."""
+        return self.storage.list_messages(conversation_id, limit,
+                                          before_id)
 
     def get_customer(self, conversation_id: int):
         """The customer behind a conversation id, or None."""
         return self.storage.get_customer(conversation_id)
+
+    # --- Receiving -----------------------------------------------
 
     def on_message(self, hook: MessageHook) -> MessageHook:
         """Register a callback for each newly stored incoming message."""
         return self.handler.on_message(hook)
 
     def handle_webhook(self, channel_name: str, payload: dict,
-                       body: bytes = b"", signature: str | None = None):
-        """Process one channel webhook and return the stored messages."""
-        return self.handler.handle_webhook(channel_name, payload, body,
-                                           signature)
+                       body: bytes = b"", signature: str | None = None) -> bool:
+        """Verify one channel webhook and queue it for processing.
 
-    def send_text(self, customer: Customer, text: str):
-        """Store the outgoing message, then queue the send.
+        Returns False when the signature is bad; otherwise the
+        payload is on the incoming queue and the worker parses,
+        deduplicates, stores, and announces its messages."""
+        if not self.handler.verify_webhook(channel_name, body, signature):
+            return False
+        self.celery.chatbridge_process_webhook.delay(channel_name, payload)
+        return True
 
-        Returns the Celery AsyncResult."""
+    # --- Sending -------------------------------------------------
+
+    def _store_outgoing(self, customer: Customer, message_type,
+                        text: str | None = None,
+                        media: Media | None = None) -> str:
+        """Store an outgoing message as pending; return its id.
+
+        The row exists before the send is queued, so the worker can
+        claim it atomically and a redelivered task cannot send twice."""
         import uuid
         external_id = f"out-{uuid.uuid4()}"
         self.storage.save_message(Message(
             channel=customer.channel, external_id=external_id,
             customer=customer, direction=Direction.OUTGOING,
-            type=MessageType.TEXT, text=text))
+            type=message_type, text=text, media=media))
+        return external_id
+
+    def send_text(self, customer: Customer, text: str):
+        """Store the outgoing message, then queue the send.
+
+        Returns the Celery AsyncResult."""
+        external_id = self._store_outgoing(customer, MessageType.TEXT,
+                                           text=text)
         name = customer.channel.value
         return self.celery.chatbridge_send_text.delay(
             name, self._configs[name], customer_payload(customer), text,
@@ -109,16 +213,12 @@ class ChatBridge:
                    caption: str | None = None):
         """Store the outgoing media message, then queue the send."""
         import mimetypes
-        import uuid
         mime, _ = mimetypes.guess_type(str(file_path))
-        external_id = f"out-{uuid.uuid4()}"
-        self.storage.save_message(Message(
-            channel=customer.channel, external_id=external_id,
-            customer=customer, direction=Direction.OUTGOING,
-            type=MessageType.DOCUMENT, text=caption,
-            media=Media(type=MessageType.DOCUMENT, mime_type=mime,
-                        filename=Path(file_path).name,
-                        local_path=str(file_path))))
+        media = Media(type=MessageType.DOCUMENT, mime_type=mime,
+                      filename=Path(file_path).name,
+                      local_path=str(file_path))
+        external_id = self._store_outgoing(customer, MessageType.DOCUMENT,
+                                           text=caption, media=media)
         name = customer.channel.value
         return self.celery.chatbridge_send_media.delay(
             name, self._configs[name], customer_payload(customer),
@@ -138,15 +238,12 @@ class ChatBridge:
         outgoing.mkdir(parents=True, exist_ok=True)
         path = outgoing / f"{uuid.uuid4()}-{attachment.filename}"
         path.write_bytes(attachment.content)
-        external_id = f"out-{uuid.uuid4()}"
-        self.storage.save_message(Message(
-            channel=customer.channel, external_id=external_id,
-            customer=customer, direction=Direction.OUTGOING,
-            type=MessageType.AUDIO,
-            media=Media(type=MessageType.AUDIO,
-                        mime_type=attachment.mime_type,
-                        filename=attachment.filename,
-                        local_path=str(path))))
+        media = Media(type=MessageType.AUDIO,
+                      mime_type=attachment.mime_type,
+                      filename=attachment.filename,
+                      local_path=str(path))
+        external_id = self._store_outgoing(customer, MessageType.AUDIO,
+                                           media=media)
         name = customer.channel.value
         return self.celery.chatbridge_send_media.delay(
             name, self._configs[name], customer_payload(customer),

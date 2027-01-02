@@ -1,6 +1,6 @@
 """Full example: chatbridge on your own database (SQLite here).
 
-Implement the seven Storage methods with your database, pass the
+Implement the Storage methods with your database, pass the
 object as ChatBridge(..., storage=...), and the package uses it
 for saving, reading, and the idempotent outgoing claim.
 """
@@ -25,7 +25,8 @@ class SqliteStorage:
                 id INTEGER PRIMARY KEY, channel TEXT, external_id TEXT,
                 customer_id INTEGER, direction TEXT, type TEXT, text TEXT,
                 media_path TEXT, media_mime TEXT,
-                status TEXT DEFAULT 'pending', timestamp TEXT,
+                status TEXT DEFAULT 'pending', status_updated_at TEXT,
+                timestamp TEXT,
                 UNIQUE(channel, external_id));
         """)
 
@@ -66,28 +67,34 @@ class SqliteStorage:
             "SELECT 1 FROM messages WHERE channel = ? AND external_id = ?",
             (channel.value, external_id)).fetchone() is not None
 
-    def list_conversations(self):
+    def list_conversations(self, limit=50, offset=0):
         rows = self.db.execute("""
             SELECT c.id, c.channel, c.external_id, c.name, c.phone,
                    (SELECT text FROM messages WHERE customer_id = c.id
                     ORDER BY timestamp DESC, id DESC LIMIT 1),
                    MAX(m.timestamp)
             FROM customers c JOIN messages m ON m.customer_id = c.id
-            GROUP BY c.id ORDER BY MAX(m.timestamp) DESC""").fetchall()
+            GROUP BY c.id ORDER BY MAX(m.timestamp) DESC"
+            " LIMIT ? OFFSET ?", (limit, offset)).fetchall()
         return [Conversation(
             id=r[0],
             customer=Customer(Channel(r[1]), r[2], name=r[3], phone=r[4]),
             last_message=r[5],
             last_message_at=datetime.fromisoformat(r[6])) for r in rows]
 
-    def list_messages(self, conversation_id):
+    def list_messages(self, conversation_id, limit=50, before_id=None):
         customer = self.get_customer(conversation_id)
         if customer is None:
             return []
-        rows = self.db.execute(
-            "SELECT id, channel, external_id, direction, type, text,"
-            " status, timestamp FROM messages WHERE customer_id = ?"
-            " ORDER BY timestamp, id", (conversation_id,)).fetchall()
+        query = ("SELECT id, channel, external_id, direction, type, text,"
+                 " status, timestamp FROM messages WHERE customer_id = ?")
+        params = [conversation_id]
+        if before_id is not None:
+            query += " AND id < ?"
+            params.append(before_id)
+        query += " ORDER BY timestamp DESC, id DESC LIMIT ?"
+        params.append(limit)
+        rows = self.db.execute(query, params).fetchall()[::-1]
         return [StoredMessage(
             id=r[0], status=r[6],
             message=Message(
@@ -106,16 +113,46 @@ class SqliteStorage:
 
     def claim_outgoing(self, external_id):
         cursor = self.db.execute(
-            "UPDATE messages SET status = 'sending' WHERE external_id = ?"
+            "UPDATE messages SET status = 'sending',"
+            " status_updated_at = datetime('now')"
+            " WHERE external_id = ?"
             " AND status IN ('pending', 'failed')", (external_id,))
         self.db.commit()
         return cursor.rowcount == 1
 
     def set_status(self, external_id, status):
         self.db.execute(
-            "UPDATE messages SET status = ? WHERE external_id = ?",
-            (status, external_id))
+            "UPDATE messages SET status = ?,"
+            " status_updated_at = datetime('now')"
+            " WHERE external_id = ?", (status, external_id))
         self.db.commit()
+
+    def list_stuck_outgoing(self, older_than_seconds):
+        rows = self.db.execute(
+            "SELECT m.id, m.channel, m.external_id, m.direction, m.type,"
+            " m.text, m.status, m.timestamp, m.customer_id"
+            " FROM messages m WHERE m.direction = 'outgoing'"
+            " AND m.status = 'sending'"
+            " AND m.status_updated_at < datetime('now', ?)",
+            (f"-{older_than_seconds} seconds",)).fetchall()
+        return [StoredMessage(
+            id=r[0], status=r[6],
+            message=Message(
+                channel=Channel(r[1]), external_id=r[2],
+                customer=self.get_customer(r[8]),
+                direction=Direction(r[3]), type=MessageType(r[4]),
+                text=r[5], timestamp=datetime.fromisoformat(r[7])))
+            for r in rows]
+
+    def reset_stuck_outgoing(self, external_id, older_than_seconds):
+        cursor = self.db.execute(
+            "UPDATE messages SET status = 'failed',"
+            " status_updated_at = datetime('now')"
+            " WHERE external_id = ? AND status = 'sending'"
+            " AND status_updated_at < datetime('now', ?)",
+            (external_id, f"-{older_than_seconds} seconds"))
+        self.db.commit()
+        return cursor.rowcount == 1
 
 
 

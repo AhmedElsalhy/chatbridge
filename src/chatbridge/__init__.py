@@ -2,7 +2,7 @@
 interface, PostgreSQL storage, Celery task queue (RabbitMQ + Redis)."""
 from .channels.messenger import MessengerMeta
 from .channels.whatsapp import WhatsAppWAHA
-from .core.interfaces import Storage
+from .core.interfaces import CustomerLock, Storage
 from .core.contracts import (Conversation, Customer, Message,
                              StoredMessage)
 from .core.enums import Channel, Direction, MessageType
@@ -11,7 +11,7 @@ from .services.voice import VoiceAttachment, VoiceConversionError, create_voice_
 
 __all__ = ["ChatBridge", "WhatsAppWAHA", "MessengerMeta", "Channel",
            "Customer", "Direction", "Message", "MessageType",
-           "Conversation", "StoredMessage", "Storage",
+           "Conversation", "StoredMessage", "Storage", "CustomerLock",
            "VoiceAttachment", "VoiceConversionError",
            "create_voice_attachment"]
 __version__ = "0.2.0"

@@ -40,11 +40,16 @@ class PostgresStorage:
         """Add any package columns missing from an existing table."""
         columns = {c["name"] for c in inspect(self._engine).get_columns(
             "chatbridge_messages")}
-        if "status" not in columns:
-            with self._engine.begin() as conn:
-                conn.execute(text(
-                    "ALTER TABLE chatbridge_messages ADD COLUMN status "
-                    "VARCHAR(16) DEFAULT 'pending'"))
+        additions = {
+            "status": "VARCHAR(16) DEFAULT 'pending'",
+            "status_updated_at": "TIMESTAMP WITH TIME ZONE",
+        }
+        for column, ddl in additions.items():
+            if column not in columns:
+                with self._engine.begin() as conn:
+                    conn.execute(text(
+                        f"ALTER TABLE chatbridge_messages "
+                        f"ADD COLUMN {column} {ddl}"))
 
     # --- Writing ---------------------------------------------------
 
@@ -83,14 +88,16 @@ class PostgresStorage:
 
     # --- Reading -------------------------------------------------
 
-    def list_conversations(self) -> list[Conversation]:
-        """Every customer thread, newest activity first."""
+    def list_conversations(self, limit: int = 50,
+                           offset: int = 0) -> list[Conversation]:
+        """Customer threads, newest activity first, one page at a time."""
         latest = MessageModel.latest_activity()
         with self._sessions() as session:
             rows = session.execute(
                 select(CustomerRow, latest.c.last_at)
                 .join(latest, latest.c.customer_id == CustomerRow.id)
-                .order_by(latest.c.last_at.desc())).all()
+                .order_by(latest.c.last_at.desc())
+                .limit(limit).offset(offset)).all()
             return [Conversation(
                         id=customer.id,
                         customer=CustomerModel.to_contract(customer),
@@ -99,8 +106,9 @@ class PostgresStorage:
                         last_message_at=last_at)
                     for customer, last_at in rows]
 
-    def list_messages(self, conversation_id: int) -> list[StoredMessage]:
-        """One thread's messages, oldest first."""
+    def list_messages(self, conversation_id: int, limit: int = 50,
+                      before_id: int | None = None) -> list[StoredMessage]:
+        """The newest page of a thread, oldest first within the page."""
         with self._sessions() as session:
             customer = CustomerModel.get(session, conversation_id)
             if customer is None:
@@ -108,10 +116,42 @@ class PostgresStorage:
             contract = CustomerModel.to_contract(customer)
             return [MessageModel.to_stored(row, contract)
                     for row in MessageModel.list_for_customer(
-                        session, conversation_id)]
+                        session, conversation_id, limit, before_id)]
 
     def get_customer(self, conversation_id: int) -> Customer | None:
         """The customer behind a conversation id, or None."""
         with self._sessions() as session:
             customer = CustomerModel.get(session, conversation_id)
             return CustomerModel.to_contract(customer) if customer else None
+
+
+    # --- Recovery and health ---------------------------------------
+
+    def list_stuck_outgoing(self, older_than_seconds: int) -> list[StoredMessage]:
+        """Outgoing messages stuck in sending past the given age."""
+        with self._sessions() as session:
+            stuck = []
+            for row in MessageModel.list_stuck(session, older_than_seconds):
+                customer = CustomerModel.get(session, row.customer_id)
+                if customer is not None:
+                    stuck.append(MessageModel.to_stored(
+                        row, CustomerModel.to_contract(customer)))
+            return stuck
+
+    def reset_stuck_outgoing(self, external_id: str,
+                             older_than_seconds: int) -> bool:
+        """Atomically move one stuck sending message back to failed."""
+        with self._sessions() as session:
+            reset = MessageModel.reset_stuck(session, external_id,
+                                             older_than_seconds)
+            session.commit()
+            return reset
+
+    def ping(self) -> bool:
+        """True when the database answers a trivial query."""
+        try:
+            with self._engine.connect() as conn:
+                conn.execute(text("SELECT 1"))
+            return True
+        except Exception:
+            return False

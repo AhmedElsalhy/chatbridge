@@ -24,7 +24,7 @@ def test_celery_options_override():
                       "redis://localhost:6379/0",
                       max_retries=5, prefetch_multiplier=4)
     assert app.conf.worker_prefetch_multiplier == 4
-    assert app.tasks["chatbridge.send_text"].max_retries == 5
+    assert app._chatbridge_state.max_retries == 5
 
 
 def test_claim_outgoing_once(tmp_path):

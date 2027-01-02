@@ -35,6 +35,8 @@ class MessageRow(Base):
     # The worker claims a row atomically, so a redelivered task
     # (acks_late) cannot send the same message twice.
     status: Mapped[str] = mapped_column(String(16), default="pending")
+    status_updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True))
     timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
     customer: Mapped["CustomerRow"] = relationship(back_populates="messages")

@@ -6,6 +6,8 @@ atomic. The table shape lives in schemas/message.py.
 """
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
@@ -48,7 +50,8 @@ class MessageModel:
             update(MessageRow)
             .where(MessageRow.external_id == external_id,
                    MessageRow.status.in_(("pending", "failed")))
-            .values(status="sending"))
+            .values(status="sending",
+                    status_updated_at=datetime.now(timezone.utc)))
         return result.rowcount == 1
 
     @staticmethod
@@ -57,7 +60,8 @@ class MessageModel:
         session.execute(
             update(MessageRow)
             .where(MessageRow.external_id == external_id)
-            .values(status=status))
+            .values(status=status,
+                    status_updated_at=datetime.now(timezone.utc)))
 
     @staticmethod
     def latest_activity():
@@ -76,13 +80,51 @@ class MessageModel:
                       MessageRow.id.desc()).limit(1))
 
     @staticmethod
-    def list_for_customer(session: Session,
-                          customer_id: int) -> list[MessageRow]:
-        """Return a customer's message rows, oldest first."""
+    def list_for_customer(session: Session, customer_id: int,
+                          limit: int = 50,
+                          before_id: int | None = None) -> list[MessageRow]:
+        """Return the newest page of a customer's messages, oldest first.
+
+        before_id loads the page older than that message id."""
+        query = (select(MessageRow)
+                 .where(MessageRow.customer_id == customer_id))
+        if before_id is not None:
+            query = query.where(MessageRow.id < before_id)
+        rows = session.scalars(
+            query.order_by(MessageRow.timestamp.desc(),
+                           MessageRow.id.desc()).limit(limit)).all()
+        return list(reversed(rows))
+
+    @staticmethod
+    def _stuck_cutoff(older_than_seconds: int) -> datetime:
+        """The moment before which a sending message counts as stuck."""
+        return (datetime.now(timezone.utc)
+                - timedelta(seconds=older_than_seconds))
+
+    @staticmethod
+    def list_stuck(session: Session,
+                   older_than_seconds: int) -> list[MessageRow]:
+        """Outgoing rows stuck in sending past the given age."""
+        cutoff = MessageModel._stuck_cutoff(older_than_seconds)
         return list(session.scalars(
             select(MessageRow)
-            .where(MessageRow.customer_id == customer_id)
-            .order_by(MessageRow.timestamp, MessageRow.id)).all())
+            .where(MessageRow.direction == Direction.OUTGOING.value,
+                   MessageRow.status == "sending",
+                   MessageRow.status_updated_at < cutoff)).all())
+
+    @staticmethod
+    def reset_stuck(session: Session, external_id: str,
+                    older_than_seconds: int) -> bool:
+        """Atomically move one stuck sending row back to failed."""
+        cutoff = MessageModel._stuck_cutoff(older_than_seconds)
+        result = session.execute(
+            update(MessageRow)
+            .where(MessageRow.external_id == external_id,
+                   MessageRow.status == "sending",
+                   MessageRow.status_updated_at < cutoff)
+            .values(status="failed",
+                    status_updated_at=datetime.now(timezone.utc)))
+        return result.rowcount == 1
 
     @staticmethod
     def to_stored(row: MessageRow, customer: Customer) -> StoredMessage:

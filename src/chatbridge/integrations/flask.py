@@ -14,12 +14,13 @@ def chatbridge_blueprint(kit) -> Blueprint:
 
     @bp.post("/whatsapp")
     def whatsapp_webhook():
-        """Receive a WhatsApp webhook and store its messages."""
+        """Receive a WhatsApp webhook and queue it for processing."""
         signature = request.headers.get("X-Webhook-Hmac")
         body = request.get_data(cache=True)
-        messages = kit.handle_webhook("whatsapp", request.get_json(force=True),
-                                      body, signature)
-        return jsonify({"stored": len(messages)})
+        if not kit.handle_webhook("whatsapp", request.get_json(force=True),
+                                  body, signature):
+            abort(403)
+        return jsonify({"queued": True})
 
     @bp.get("/messenger")
     def messenger_verify():
@@ -33,12 +34,13 @@ def chatbridge_blueprint(kit) -> Blueprint:
 
     @bp.post("/messenger")
     def messenger_webhook():
-        """Receive a Messenger webhook and store its messages."""
+        """Receive a Messenger webhook and queue it for processing."""
         signature = request.headers.get("X-Hub-Signature-256")
         body = request.get_data(cache=True)
-        messages = kit.handle_webhook("messenger",
-                                      request.get_json(force=True),
-                                      body, signature)
-        return jsonify({"stored": len(messages)})
+        if not kit.handle_webhook("messenger",
+                                  request.get_json(force=True),
+                                  body, signature):
+            abort(403)
+        return jsonify({"queued": True})
 
     return bp

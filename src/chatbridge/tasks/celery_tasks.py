@@ -1,25 +1,35 @@
-"""Celery wiring: queued sending with retries + periodic media cleanup.
-RabbitMQ is the broker, Redis the result backend, as configured by the
-project. Adapters are rebuilt inside the worker from plain config dicts,
-so task payloads stay serializable.
+"""Celery wiring: two queues, four tasks.
+
+    <queue_name>.incoming   process_webhook
+    <queue_name>.outgoing   send_text, send_media, cleanup_media
+
+RabbitMQ is the broker and Redis the result backend, as configured
+by the project. Task payloads stay serializable: adapters are
+rebuilt inside the worker from plain config dicts.
 
 Delivery is at-least-once (acks_late): a crashed worker's task is
-redelivered, and the outgoing row's status claim in storage stops a
-second send of the same message.
+redelivered. Incoming redelivery is deduplicated by storage, and
+the outgoing row's status claim stops a second send.
+
+Tasks are classes defined once at module level. Per-instance state
+(storage, handler, retry knobs) lives on the Celery app, so several
+ChatBridge instances can coexist in one process.
 """
 from __future__ import annotations
 
 import logging
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
+from typing import Any, Callable
 
-from celery import Celery
+from celery import Celery, Task
 from celery.schedules import crontab
+from kombu import Queue
 
 from ..channels.messenger import MessengerMeta
 from ..channels.whatsapp import WhatsAppWAHA
-from ..core.interfaces import ChannelAdapter
 from ..core.contracts import Customer
 from ..core.enums import Channel
+from ..core.interfaces import ChannelAdapter
 from ..storage.local_media import LocalMediaStore
 
 log = logging.getLogger(__name__)
@@ -32,10 +42,257 @@ def build_adapter(channel_name: str, config: dict) -> ChannelAdapter:
     return _ADAPTERS[channel_name](**config)
 
 
+def customer_payload(customer: Customer) -> dict:
+    """Convert a Customer contract into a serializable task payload."""
+    data = asdict(customer)
+    data["channel"] = customer.channel.value
+    return data
+
+
 def _customer(data: dict) -> Customer:
     """Rebuild a Customer contract from a task payload."""
     return Customer(Channel(data["channel"]), data["external_id"],
                     data.get("name"), data.get("phone"))
+
+
+@dataclass
+class _State:
+    """Per-instance state the tasks reach through their Celery app."""
+
+    storage: Any = None
+    handler: Any = None
+    metrics: Any = None
+    rate_limiter: Any = None
+    rate_limits: dict = None
+    channel_configs: dict = None
+    broker_url: str = ""
+    dead_queue: str | None = None
+    stuck_after: int = 300
+    max_retries: int = 3
+    retry_delay: int = 30
+
+
+class _ChatbridgeTask(Task):
+    """Base task: shared state access and retry policy."""
+
+    @property
+    def state(self) -> _State:
+        """The owning ChatBridge instance's state."""
+        return self.app._chatbridge_state
+
+    def retry_later(self, exc: Exception):
+        """Retry, or dead-letter when the retries are exhausted."""
+        if self.request.retries >= self.state.max_retries:
+            self._dead_letter(exc)
+            raise exc
+        raise self.retry(exc=exc, max_retries=self.state.max_retries,
+                         countdown=self.state.retry_delay)
+
+    def _dead_letter(self, exc: Exception) -> None:
+        """Park a permanently failed task on the dead-letter queue.
+
+        The payload, error, and failure time are kept for inspection
+        and manual replay instead of vanishing after the last retry."""
+        state = self.state
+        if not state.dead_queue:
+            return
+        try:
+            from datetime import datetime, timezone
+
+            from kombu import Connection, Queue
+            payload = {
+                "task": self.name,
+                "args": list(self.request.args or ()),
+                "kwargs": dict(self.request.kwargs or {}),
+                "error": f"{type(exc).__name__}: {exc}",
+                "retries": self.request.retries,
+                "failed_at": datetime.now(timezone.utc).isoformat(),
+            }
+            queue = Queue(state.dead_queue, durable=True)
+            with Connection(state.broker_url) as conn:
+                producer = conn.Producer(serializer="json")
+                producer.publish(payload, routing_key=state.dead_queue,
+                                 declare=[queue])
+            if state.metrics:
+                state.metrics.incr("dead_lettered")
+            log.error("Dead-lettered %s after %s retries: %s",
+                      self.name, self.request.retries, exc)
+        except Exception:
+            log.exception("Could not dead-letter %s", self.name)
+
+
+# --- Incoming ------------------------------------------------------
+
+
+class ProcessWebhookTask(_ChatbridgeTask):
+    """Store one queued incoming webhook's messages."""
+
+    name = "chatbridge.process_webhook"
+
+    def run(self, channel_name: str, payload: dict) -> int:
+        """Parse, deduplicate, store, and announce the webhook."""
+        if self.state.handler is None:
+            raise RuntimeError("process_webhook needs a handler; "
+                               "build Celery through ChatBridge")
+        try:
+            stored = self.state.handler.process_webhook(channel_name,
+                                                        payload)
+        except Exception as exc:
+            log.exception("Queued webhook failed on %s; retrying",
+                          channel_name)
+            self.retry_later(exc)
+        return len(stored)
+
+
+# --- Outgoing ------------------------------------------------------
+
+
+class _SendTask(_ChatbridgeTask):
+    """Shared outgoing flow: claim the row, send, record the outcome."""
+
+    def _send(self, channel_name: str, adapter_config: dict,
+              customer: dict, external_id: str | None,
+              send: Callable[[ChannelAdapter, Customer], str]) -> str:
+        """Claim, send, and record the outcome of one queued message."""
+        self._wait_for_rate(channel_name)
+        storage = self.state.storage
+        if storage is not None and external_id:
+            if not storage.claim_outgoing(external_id):
+                log.info("Outgoing %s already claimed/sent; skipping",
+                         external_id)
+                return ""
+        try:
+            result = send(build_adapter(channel_name, adapter_config),
+                          _customer(customer))
+        except Exception as exc:
+            if storage is not None and external_id:
+                storage.set_status(external_id, "failed")
+            if self.state.metrics:
+                self.state.metrics.incr("outgoing_failed")
+            log.exception("Queued send failed on %s; retrying",
+                          channel_name)
+            self.retry_later(exc)
+        if storage is not None and external_id:
+            storage.set_status(external_id, "sent")
+        if self.state.metrics:
+            self.state.metrics.incr("outgoing_sent")
+        return result
+
+    def _wait_for_rate(self, channel_name: str) -> None:
+        """Wait for this channel's send token, when a limit is set.
+
+        The bucket is shared in Redis across workers. Short waits
+        sleep in place; longer ones requeue the task for later."""
+        import time
+        limits = self.state.rate_limits or {}
+        rate = limits.get(channel_name)
+        if not rate or self.state.rate_limiter is None:
+            return
+        waited = 0.0
+        while True:
+            wait = self.state.rate_limiter.acquire(channel_name, rate)
+            if wait <= 0:
+                return
+            if waited + wait > 10:
+                raise self.retry(countdown=wait, max_retries=None)
+            time.sleep(wait)
+            waited += wait
+
+
+class SendTextTask(_SendTask):
+    """Send one queued text message."""
+
+    name = "chatbridge.send_text"
+
+    def run(self, channel_name: str, adapter_config: dict,
+            customer: dict, text: str,
+            external_id: str | None = None) -> str:
+        """Send the text through the channel adapter."""
+        return self._send(
+            channel_name, adapter_config, customer, external_id,
+            lambda adapter, cust: adapter.send_text(cust, text))
+
+
+class SendMediaTask(_SendTask):
+    """Send one queued media message."""
+
+    name = "chatbridge.send_media"
+
+    def run(self, channel_name: str, adapter_config: dict,
+            customer: dict, file_path: str,
+            caption: str | None = None,
+            external_id: str | None = None) -> str:
+        """Send the file through the channel adapter."""
+        return self._send(
+            channel_name, adapter_config, customer, external_id,
+            lambda adapter, cust: adapter.send_media(cust, file_path,
+                                                     caption))
+
+
+# --- Maintenance ---------------------------------------------------
+
+
+class CleanupMediaTask(_ChatbridgeTask):
+    """Delete media files past the retention period."""
+
+    name = "chatbridge.cleanup_media"
+
+    def run(self, media_root: str, retention_days: int) -> int:
+        """Remove old incoming and outgoing media files."""
+        removed = LocalMediaStore(media_root).delete_older_than(
+            retention_days)
+        log.info("Media cleanup removed %s files", removed)
+        return removed
+
+
+class RecoverStuckTask(_ChatbridgeTask):
+    """Requeue outgoing messages stuck in sending.
+
+    A worker that dies after claiming a row but before recording
+    the outcome leaves it in sending forever. Past stuck_after
+    seconds the row is reset to failed and the send is requeued.
+    The trade-off: if the original send actually reached the
+    customer, the requeue sends a duplicate; stuck_after is the
+    knob that balances loss against duplication."""
+
+    name = "chatbridge.recover_stuck"
+
+    def run(self) -> int:
+        """Reset and requeue every stuck outgoing message."""
+        state = self.state
+        if not state.stuck_after or state.storage is None:
+            return 0
+        recovered = 0
+        for stored in state.storage.list_stuck_outgoing(state.stuck_after):
+            message = stored.message
+            if not state.storage.reset_stuck_outgoing(
+                    message.external_id, state.stuck_after):
+                continue
+            config = (state.channel_configs or {}).get(
+                message.channel.value, {})
+            customer = customer_payload(message.customer)
+            if message.media and message.media.local_path:
+                self.app.tasks["chatbridge.send_media"].delay(
+                    message.channel.value, config, customer,
+                    message.media.local_path, message.text,
+                    message.external_id)
+            else:
+                self.app.tasks["chatbridge.send_text"].delay(
+                    message.channel.value, config, customer,
+                    message.text or "", message.external_id)
+            recovered += 1
+        if recovered and state.metrics:
+            state.metrics.incr("recovered_stuck", recovered)
+        if recovered:
+            log.warning("Recovered %s stuck outgoing messages", recovered)
+        return recovered
+
+
+_TASK_CLASSES = (ProcessWebhookTask, SendTextTask, SendMediaTask,
+                 CleanupMediaTask, RecoverStuckTask)
+
+
+# --- App factory ---------------------------------------------------
 
 
 def make_celery(broker_url: str, backend_url: str,
@@ -52,7 +309,11 @@ def make_celery(broker_url: str, backend_url: str,
                 result_expires: int = 86400,
                 max_tasks_per_child: int | None = 1000,
                 queue_name: str = "chatbridge",
-                storage=None) -> Celery:
+                rate_limits: dict | None = None,
+                dead_letter: bool = True,
+                stuck_after: int = 300,
+                storage=None, handler=None, metrics=None,
+                rate_limiter=None, channel_configs=None) -> Celery:
     """Create the Celery app with chatbridge tasks registered.
 
     Defaults follow the production guidance in Celery's docs:
@@ -64,6 +325,8 @@ def make_celery(broker_url: str, backend_url: str,
     Run the worker with:  celery -A your_module.celery_app worker
     Run the scheduler:    celery -A your_module.celery_app beat
     """
+    incoming_queue = f"{queue_name}.incoming"
+    outgoing_queue = f"{queue_name}.outgoing"
     app = Celery("chatbridge", broker=broker_url, backend=backend_url)
     app.conf.update(
         task_serializer="json",
@@ -75,77 +338,50 @@ def make_celery(broker_url: str, backend_url: str,
         task_time_limit=time_limit,
         result_expires=result_expires,
         worker_max_tasks_per_child=max_tasks_per_child,
-        task_default_queue=queue_name,
+        task_default_queue=outgoing_queue,
+        # One worker consumes both queues; split with -Q to scale
+        # incoming and outgoing separately.
+        task_queues=(Queue(incoming_queue), Queue(outgoing_queue)),
+        task_routes={
+            "chatbridge.process_webhook": {"queue": incoming_queue},
+            "chatbridge.send_text": {"queue": outgoing_queue},
+            "chatbridge.send_media": {"queue": outgoing_queue},
+            "chatbridge.cleanup_media": {"queue": outgoing_queue},
+            "chatbridge.recover_stuck": {"queue": outgoing_queue},
+        },
     )
+    schedule = {}
     if media_root:
-        app.conf.beat_schedule = {
-            "chatbridge-cleanup-media": {
-                "task": "chatbridge.cleanup_media",
-                "schedule": crontab(hour=3, minute=0),
-                "args": (media_root, media_retention_days),
-            }
+        schedule["chatbridge-cleanup-media"] = {
+            "task": "chatbridge.cleanup_media",
+            "schedule": crontab(hour=3, minute=0),
+            "args": (media_root, media_retention_days),
         }
-
+    if stuck_after:
+        schedule["chatbridge-recover-stuck"] = {
+            "task": "chatbridge.recover_stuck",
+            "schedule": 300.0,
+        }
+    if schedule:
+        app.conf.beat_schedule = schedule
     if storage is None and database_url:
         from ..storage.postgres import PostgresStorage
         storage = PostgresStorage(database_url, create_tables=False)
-
-    def _send(task, channel_name, adapter_config, customer, external_id,
-              send) -> str:
-        """Claim, send, and record the outcome of one queued message."""
-        if storage is not None and external_id:
-            if not storage.claim_outgoing(external_id):
-                log.info("Outgoing %s already claimed/sent; skipping",
-                         external_id)
-                return ""
-        try:
-            result = send(build_adapter(channel_name, adapter_config),
-                          _customer(customer))
-        except Exception as exc:
-            if storage is not None and external_id:
-                storage.set_status(external_id, "failed")
-            log.exception("Queued send failed on %s; retrying", channel_name)
-            raise task.retry(exc=exc)
-        if storage is not None and external_id:
-            storage.set_status(external_id, "sent")
-        return result
-
-    @app.task(name="chatbridge.send_text", bind=True,
-              max_retries=max_retries, default_retry_delay=retry_delay)
-    def send_text(self, channel_name: str, adapter_config: dict,
-                  customer: dict, text: str,
-                  external_id: str | None = None) -> str:
-        """Celery task: send one queued text message."""
-        return _send(self, channel_name, adapter_config, customer,
-                     external_id,
-                     lambda adapter, cust: adapter.send_text(cust, text))
-
-    @app.task(name="chatbridge.send_media", bind=True,
-              max_retries=max_retries, default_retry_delay=retry_delay)
-    def send_media(self, channel_name: str, adapter_config: dict,
-                   customer: dict, file_path: str,
-                   caption: str | None = None,
-                   external_id: str | None = None) -> str:
-        """Celery task: send one queued media message."""
-        return _send(self, channel_name, adapter_config, customer,
-                     external_id,
-                     lambda adapter, cust: adapter.send_media(
-                         cust, file_path, caption))
-
-    @app.task(name="chatbridge.cleanup_media")
-    def cleanup_media(media_root: str, retention_days: int) -> int:
-        """Celery task: delete media files past the retention period."""
-        removed = LocalMediaStore(media_root).delete_older_than(retention_days)
-        log.info("Media cleanup removed %s files", removed)
-        return removed
-
-    app.chatbridge_send_text = send_text      # convenient handles for ChatBridge
-    app.chatbridge_send_media = send_media
+    from ..services.ratelimit import parse_rate
+    app._chatbridge_state = _State(
+        storage=storage, handler=handler, metrics=metrics,
+        rate_limiter=rate_limiter,
+        rate_limits={channel: parse_rate(rate)
+                     for channel, rate in (rate_limits or {}).items()},
+        channel_configs=channel_configs or {},
+        broker_url=broker_url,
+        dead_queue=f"{queue_name}.dead" if dead_letter else None,
+        stuck_after=stuck_after,
+        max_retries=max_retries, retry_delay=retry_delay)
+    for task_class in _TASK_CLASSES:
+        app.register_task(task_class())
+    # Convenient handles for ChatBridge.
+    app.chatbridge_process_webhook = app.tasks["chatbridge.process_webhook"]
+    app.chatbridge_send_text = app.tasks["chatbridge.send_text"]
+    app.chatbridge_send_media = app.tasks["chatbridge.send_media"]
     return app
-
-
-def customer_payload(customer: Customer) -> dict:
-    """Convert a Customer contract into a serializable task payload."""
-    data = asdict(customer)
-    data["channel"] = customer.channel.value
-    return data

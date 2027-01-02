@@ -1,27 +1,53 @@
-"""The one shared pipeline. Written once, used by every channel:
-verify -> parse -> dedupe -> store -> project hook."""
+"""The one shared incoming pipeline, written once for every channel:
+
+    verify signature -> queue -> parse -> dedupe -> download media
+    -> per-customer lock -> store -> project hooks
+
+Verification happens in the web process before queueing; everything
+after it runs in the Celery worker (see tasks/celery_tasks.py).
+"""
 from __future__ import annotations
 
 import logging
-from typing import Callable
-
-from .interfaces import ChannelAdapter, Storage
+from contextlib import contextmanager
 from dataclasses import replace
+from typing import Callable, Iterator
 
-from .contracts import Media, Message
+from .contracts import Message
+from .interfaces import ChannelAdapter, CustomerLock, Storage
 
 log = logging.getLogger(__name__)
 MessageHook = Callable[[Message], None]
 
 
+class _NoMetrics:
+    """No-op counters, used when no metrics are configured."""
+
+    def incr(self, field: str, amount: int = 1) -> None:
+        """Discard the increment."""
+
+
+class _Unlocked:
+    """No-op customer lock, used when no lock is configured."""
+
+    @contextmanager
+    def acquire(self, channel: str, external_id: str) -> Iterator[None]:
+        """Enter without locking; deduplication still applies."""
+        yield
+
+
 class MessageHandler:
     """Runs every channel webhook through the shared pipeline."""
+
     def __init__(self, adapters: dict[str, ChannelAdapter],
-                 storage: Storage, media_store=None) -> None:
-        """Store the channel adapters, storage, and optional media store."""
+                 storage: Storage, media_store=None,
+                 lock: CustomerLock | None = None, metrics=None) -> None:
+        """Store adapters, storage, media store, lock, and metrics."""
         self._adapters = adapters
         self._storage = storage
         self._media_store = media_store
+        self._lock = lock or _Unlocked()
+        self._metrics = metrics or _NoMetrics()
         self._hooks: list[MessageHook] = []
 
     def on_message(self, hook: MessageHook) -> MessageHook:
@@ -29,25 +55,68 @@ class MessageHandler:
         self._hooks.append(hook)
         return hook
 
-    def handle_webhook(self, channel_name: str, payload: dict,
-                       body: bytes = b"", signature: str | None = None) -> list[Message]:
-        """Verify, parse, deduplicate, store, and announce webhook messages."""
+    # --- Step 1: verify (web process, before queueing) -----------
+
+    def verify_webhook(self, channel_name: str, body: bytes = b"",
+                       signature: str | None = None) -> bool:
+        """Check a webhook signature before the payload is queued."""
         adapter = self._adapters[channel_name]
         if not adapter.verify_webhook(body, signature):
             log.warning("Rejected %s webhook: bad signature", channel_name)
+            return False
+        return True
+
+    def handle_webhook(self, channel_name: str, payload: dict,
+                       body: bytes = b"",
+                       signature: str | None = None) -> list[Message]:
+        """Verify and process a webhook in one call, without queueing."""
+        if not self.verify_webhook(channel_name, body, signature):
             return []
+        return self.process_webhook(channel_name, payload)
+
+    # --- Step 2: process (Celery worker, after queueing) ---------
+
+    def process_webhook(self, channel_name: str,
+                        payload: dict) -> list[Message]:
+        """Parse, deduplicate, store, and announce webhook messages.
+
+        The signature was already verified before queueing."""
+        adapter = self._adapters[channel_name]
         stored: list[Message] = []
         for message in adapter.parse_webhook(payload):
-            if self._storage.message_exists(message.channel, message.external_id):
+            if self._already_stored(message):
+                self._metrics.incr("incoming_duplicate")
                 continue
+            # Download outside the lock: a large file must not block
+            # the same customer's other messages while it downloads.
             message = self._download_media(message)
-            if not self._storage.save_message(message):
-                continue
-            stored.append(message)
-            for hook in self._hooks:
-                hook(message)
+            if self._store_and_announce(message):
+                stored.append(message)
         return stored
 
+    def _store_and_announce(self, message: Message) -> bool:
+        """Store one message and run the hooks, under the customer lock.
+
+        Returns False when the message was already stored, which is
+        how a redelivered webhook is deduplicated."""
+        customer = message.customer
+        with self._lock.acquire(customer.channel.value,
+                                customer.external_id):
+            if self._already_stored(message):
+                self._metrics.incr("incoming_duplicate")
+                return False
+            if not self._storage.save_message(message):
+                self._metrics.incr("incoming_duplicate")
+                return False
+            self._metrics.incr("incoming_stored")
+            for hook in self._hooks:
+                hook(message)
+            return True
+
+    def _already_stored(self, message: Message) -> bool:
+        """True when this channel message id is already in storage."""
+        return self._storage.message_exists(message.channel,
+                                            message.external_id)
 
     def _download_media(self, message: Message) -> Message:
         """Download incoming media before its temporary URL expires."""
@@ -57,10 +126,10 @@ class MessageHandler:
             return message
         try:
             import requests
-            resp = requests.get(media.url, timeout=30)
-            resp.raise_for_status()
+            response = requests.get(media.url, timeout=30)
+            response.raise_for_status()
             local_path = self._media_store.save(
-                media.filename or "file", resp.content)
+                media.filename or "file", response.content)
         except Exception:
             log.exception("Could not download media for %s",
                           message.external_id)

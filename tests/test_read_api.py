@@ -52,10 +52,10 @@ class FakeStorage:
     def message_exists(self, channel, external_id):
         return any(m.external_id == external_id for m in self.saved)
 
-    def list_conversations(self):
+    def list_conversations(self, limit=50, offset=0):
         return []
 
-    def list_messages(self, conversation_id):
+    def list_messages(self, conversation_id, limit=50, before_id=None):
         return []
 
     def get_customer(self, conversation_id):
@@ -63,6 +63,12 @@ class FakeStorage:
 
     def claim_outgoing(self, external_id):
         return True
+
+    def list_stuck_outgoing(self, older_than_seconds):
+        return []
+
+    def reset_stuck_outgoing(self, external_id, older_than_seconds):
+        return False
 
     def set_status(self, external_id, status):
         pass
