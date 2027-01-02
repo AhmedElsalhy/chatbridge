@@ -7,7 +7,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from chatbridge.core.handler import MessageHandler
 from chatbridge.core.interfaces import ChannelAdapter
-from chatbridge.core.models import Channel, Customer, Direction, Message
+from chatbridge.core.contracts import Customer, Message
+from chatbridge.core.enums import Channel, Direction
 
 
 class FakeAdapter(ChannelAdapter):

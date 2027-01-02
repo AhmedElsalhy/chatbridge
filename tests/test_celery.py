@@ -3,8 +3,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from chatbridge.core.models import (Channel, Customer, Direction, Message,
-                                    MessageType)
+from chatbridge.core.contracts import Customer, Message
+from chatbridge.core.enums import Channel, Direction, MessageType
 from chatbridge.storage.postgres import PostgresStorage
 from chatbridge.tasks.celery_tasks import make_celery
 

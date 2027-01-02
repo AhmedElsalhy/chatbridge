@@ -8,7 +8,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from chatbridge.channels.whatsapp import WhatsAppWAHA
-from chatbridge.core.models import Direction, MessageType
+from chatbridge.core.enums import Direction, MessageType
 
 
 def adapter(secret=None):

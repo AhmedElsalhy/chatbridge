@@ -14,8 +14,8 @@ from pathlib import Path
 import requests
 
 from ..core.interfaces import ChannelAdapter
-from ..core.models import (Channel, Customer, Direction, Media, Message,
-                           MessageType)
+from ..core.contracts import Customer, Media, Message
+from ..core.enums import Channel, Direction, MessageType
 
 log = logging.getLogger(__name__)
 

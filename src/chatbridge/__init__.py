@@ -3,9 +3,9 @@ interface, PostgreSQL storage, Celery task queue (RabbitMQ + Redis)."""
 from .channels.messenger import MessengerMeta
 from .channels.whatsapp import WhatsAppWAHA
 from .core.interfaces import Storage
-from .core.models import (Channel, Conversation, Customer,
-                          Direction, Message, MessageType,
-                          StoredMessage)
+from .core.contracts import (Conversation, Customer, Message,
+                             StoredMessage)
+from .core.enums import Channel, Direction, MessageType
 from .kit import ChatBridge
 from .voice import VoiceAttachment, VoiceConversionError, create_voice_attachment
 

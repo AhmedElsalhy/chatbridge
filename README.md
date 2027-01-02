@@ -13,7 +13,7 @@ notes on both channels.
 
 ## Design
 
-- **Framework-agnostic core.** Domain models, one adapter interface, and
+- **Framework-agnostic core.** Data contracts, one adapter interface, and
   a single shared pipeline: verify signature → parse → dedupe → store →
   project hook. The core knows nothing about Flask, FastAPI, or SQL.
 - **SOLID, no duplication.** Adding a channel means implementing
@@ -33,9 +33,10 @@ notes on both channels.
 
 ```
 src/chatbridge/
-├── core/          # models, interfaces, shared handler pipeline
+├── core/          # contracts, enums, interfaces, shared handler
 ├── channels/      # whatsapp.py (WAHA), messenger.py (Meta)
-├── storage/       # postgres.py, local_media.py
+├── storage/       # schemas/ (one file per table), *_model.py logic,
+│                  # postgres.py coordinator, local_media.py
 ├── tasks/         # celery_tasks.py (send queue + media cleanup)
 ├── integrations/  # flask.py, fastapi.py webhook mounts
 ├── voice.py       # voice-note conversion

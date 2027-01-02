@@ -1,0 +1,39 @@
+"""Schema for the chatbridge_messages table. Shape only, no logic;
+queries live in storage/message_model.py."""
+from __future__ import annotations
+
+from datetime import datetime
+from typing import TYPE_CHECKING
+
+from sqlalchemy import (DateTime, ForeignKey, String, Text,
+                        UniqueConstraint)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from .base import Base
+
+if TYPE_CHECKING:
+    from .customer import CustomerRow
+
+
+class MessageRow(Base):
+    __tablename__ = "chatbridge_messages"
+    __table_args__ = (UniqueConstraint("channel", "external_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    channel: Mapped[str] = mapped_column(String(32), index=True)
+    external_id: Mapped[str] = mapped_column(String(255))
+    customer_id: Mapped[int] = mapped_column(
+        ForeignKey("chatbridge_customers.id"))
+    direction: Mapped[str] = mapped_column(String(16))
+    type: Mapped[str] = mapped_column(String(32), default="text")
+    text: Mapped[str | None] = mapped_column(Text)
+    media_path: Mapped[str | None] = mapped_column(String(1024))
+    media_mime: Mapped[str | None] = mapped_column(String(128))
+    media_deleted: Mapped[bool] = mapped_column(default=False)
+    # Outgoing delivery state: pending -> sending -> sent / failed.
+    # The worker claims a row atomically, so a redelivered task
+    # (acks_late) cannot send the same message twice.
+    status: Mapped[str] = mapped_column(String(16), default="pending")
+    timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    customer: Mapped["CustomerRow"] = relationship(back_populates="messages")

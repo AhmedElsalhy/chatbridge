@@ -8,7 +8,7 @@ from typing import Callable
 from .interfaces import ChannelAdapter, Storage
 from dataclasses import replace
 
-from .models import Media, Message
+from .contracts import Media, Message
 
 log = logging.getLogger(__name__)
 MessageHook = Callable[[Message], None]

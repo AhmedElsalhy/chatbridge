@@ -11,7 +11,7 @@ import subprocess
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from .core.models import Channel
+from .core.enums import Channel
 
 MAX_MEDIA_SIZE = 20 * 1024 * 1024
 

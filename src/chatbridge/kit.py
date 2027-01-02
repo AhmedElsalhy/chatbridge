@@ -22,8 +22,8 @@ from pathlib import Path
 
 from .core.handler import MessageHandler, MessageHook
 from .core.interfaces import ChannelAdapter, Storage
-from .core.models import (Customer, Direction, Media, Message,
-                          MessageType)
+from .core.contracts import Customer, Media, Message
+from .core.enums import Direction, MessageType
 from .storage.local_media import LocalMediaStore
 from .storage.postgres import PostgresStorage
 from .tasks.celery_tasks import customer_payload, make_celery

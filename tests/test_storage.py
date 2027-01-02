@@ -7,7 +7,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from chatbridge.core.models import Channel, Customer, Direction, Message
+from chatbridge.core.contracts import Customer, Message
+from chatbridge.core.enums import Channel, Direction
 from chatbridge.storage.local_media import LocalMediaStore
 from chatbridge.storage.postgres import PostgresStorage
 
@@ -26,7 +27,7 @@ def test_save_dedupe_and_backfill():
     assert storage.message_exists(Channel.WHATSAPP, "1")
     # Identity learned on a later message backfills the customer row.
     assert storage.save_message(msg("2", name="Ahmed", phone="2010")) is True
-    from chatbridge.storage.postgres import CustomerRow
+    from chatbridge.storage.schemas.customer import CustomerRow
     from sqlalchemy import select
     with storage._sessions() as session:
         customer = session.scalar(select(CustomerRow))

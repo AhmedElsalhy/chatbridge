@@ -6,12 +6,12 @@ from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
-from .models import (Channel, Conversation, Customer, Message,
-                     StoredMessage)
+from .contracts import Conversation, Customer, Message, StoredMessage
+from .enums import Channel
 
 
 class ChannelAdapter(ABC):
-    """One messaging channel. Converts wire format <-> domain models."""
+    """One messaging channel. Converts wire format <-> data contracts."""
 
     channel: Channel
 

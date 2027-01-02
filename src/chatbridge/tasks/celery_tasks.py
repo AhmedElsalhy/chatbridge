@@ -18,7 +18,8 @@ from celery.schedules import crontab
 from ..channels.messenger import MessengerMeta
 from ..channels.whatsapp import WhatsAppWAHA
 from ..core.interfaces import ChannelAdapter
-from ..core.models import Channel, Customer
+from ..core.contracts import Customer
+from ..core.enums import Channel
 from ..storage.local_media import LocalMediaStore
 
 log = logging.getLogger(__name__)
