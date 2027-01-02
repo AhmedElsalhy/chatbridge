@@ -27,5 +27,6 @@ class MessageType(str, Enum):
     AUDIO = "audio"
     VIDEO = "video"
     DOCUMENT = "document"
+    STICKER = "sticker"
     LOCATION = "location"
     UNKNOWN = "unknown"

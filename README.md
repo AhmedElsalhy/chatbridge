@@ -267,3 +267,19 @@ incoming reactions.
 Setup: subscribe the WAHA session webhook to `message.reaction`
 as well as `message.any`, and subscribe the Meta app to the
 `message_reactions` field.
+
+
+## Stickers
+
+Incoming stickers are stored with type `sticker` on both channels
+(WhatsApp WebP file downloaded like other media; Messenger sticker
+attachment). Sending differs by channel:
+
+```python
+# WhatsApp: a WebP file (WAHA does not convert formats)
+chatbridge.send_sticker(customer, file_path="sticker.webp")
+
+# Messenger: a sticker_id from Meta's free sticker packs
+# (Pages cannot send custom sticker files)
+chatbridge.send_sticker(customer, sticker_id="369239263222822")
+```

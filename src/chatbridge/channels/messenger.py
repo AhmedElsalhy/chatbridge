@@ -27,7 +27,8 @@ log = logging.getLogger(__name__)
 
 MAX_MEDIA_SIZE = 20 * 1024 * 1024
 _ATTACHMENT_TYPES = {"image": MessageType.IMAGE, "video": MessageType.VIDEO,
-                     "audio": MessageType.AUDIO, "file": MessageType.DOCUMENT}
+                     "audio": MessageType.AUDIO, "file": MessageType.DOCUMENT,
+                     "sticker": MessageType.STICKER}
 
 
 _PERMANENT_META_CODES = {
@@ -168,7 +169,10 @@ class MessengerMeta(ChannelAdapter):
             return None, MessageType.TEXT
         first = attachments[0] if isinstance(attachments[0], dict) else {}
         mtype = _ATTACHMENT_TYPES.get(first.get("type"))
-        url = (first.get("payload") or {}).get("url")
+        payload = first.get("payload") or {}
+        if payload.get("sticker_id") or data.get("sticker_id"):
+            mtype = MessageType.STICKER
+        url = payload.get("url")
         if not mtype or not url:
             return None, MessageType.TEXT
         filename = Path(unquote(urlparse(url).path)).name or None
@@ -230,6 +234,25 @@ class MessengerMeta(ChannelAdapter):
         result = self._request("POST", f"{self._page_id}/messages", json={
             "recipient": {"id": customer.external_id},
             "message": {"text": text}, "messaging_type": "RESPONSE"})
+        return str(result.get("message_id") or "")
+
+    def send_sticker(self, customer: Customer,
+                     file_path: str | Path | None = None,
+                     sticker_id: str | None = None) -> str:
+        """Send a sticker by id; return the Messenger message id.
+
+        Meta only lets Pages send stickers from its free packs,
+        one per message, inside the 24-hour window. Custom image
+        files go through send_media as ordinary images."""
+        if not sticker_id:
+            raise ValueError(
+                "Messenger stickers need a sticker_id from Meta's "
+                "free sticker packs")
+        result = self._request("POST", f"{self._page_id}/messages", json={
+            "recipient": {"id": customer.external_id},
+            "messaging_type": "RESPONSE",
+            "message": {"attachment": {"type": "sticker", "payload": {
+                "sticker_id": str(sticker_id)}}}})
         return str(result.get("message_id") or "")
 
     def send_media(self, customer: Customer, file_path: str | Path,

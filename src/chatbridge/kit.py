@@ -250,6 +250,30 @@ class ChatBridge:
             name, self._configs[name], customer_payload(customer),
             str(file_path), caption, external_id)
 
+    def send_sticker(self, customer: Customer,
+                     file_path: str | Path | None = None,
+                     sticker_id: str | None = None):
+        """Store the outgoing sticker, then queue the send.
+
+        WhatsApp: pass a WebP file_path. Messenger: pass a
+        sticker_id from Meta's free sticker packs."""
+        import mimetypes
+        media = None
+        if file_path is not None:
+            media = Media(
+                type=MessageType.STICKER,
+                mime_type=mimetypes.guess_type(str(file_path))[0],
+                filename=Path(file_path).name,
+                local_path=str(file_path))
+        external_id = self._store_outgoing(
+            customer, MessageType.STICKER, media=media,
+            text=f"sticker:{sticker_id}" if sticker_id else None)
+        name = customer.channel.value
+        return self.celery.chatbridge_send_sticker.delay(
+            name, self._configs[name], customer_payload(customer),
+            str(file_path) if file_path else None, sticker_id,
+            external_id)
+
     def send_reaction(self, customer: Customer,
                       message_external_id: str,
                       emoji: str | None):

@@ -325,6 +325,22 @@ class SendVoiceTask(_SendTask):
                           external_id, convert_and_send)
 
 
+class SendStickerTask(_SendTask):
+    """Send one sticker (WebP file on WhatsApp, id on Messenger)."""
+
+    name = "chatbridge.send_sticker"
+
+    def run(self, channel_name: str, adapter_config: dict,
+            customer: dict, file_path: str | None = None,
+            sticker_id: str | None = None,
+            external_id: str | None = None) -> str:
+        """Send the sticker through the channel adapter."""
+        return self._send(
+            channel_name, adapter_config, customer, external_id,
+            lambda adapter, cust: adapter.send_sticker(
+                cust, file_path, sticker_id))
+
+
 class SendReactionTask(_ChatbridgeTask):
     """Attach or remove the business's reaction on one message."""
 
@@ -418,7 +434,7 @@ class RecoverStuckTask(_ChatbridgeTask):
 
 
 _TASK_CLASSES = (ProcessWebhookTask, SendTextTask, SendMediaTask,
-                 DownloadMediaTask, SendVoiceTask, SendReactionTask,
+                 DownloadMediaTask, SendVoiceTask, SendReactionTask, SendStickerTask,
                  CleanupMediaTask,
                  RecoverStuckTask)
 
@@ -485,6 +501,7 @@ def make_celery(broker_url: str, backend_url: str,
             "chatbridge.send_voice": {"queue": outgoing_queue},
             "chatbridge.download_media": {"queue": incoming_queue},
             "chatbridge.send_reaction": {"queue": outgoing_queue},
+            "chatbridge.send_sticker": {"queue": outgoing_queue},
             "chatbridge.cleanup_media": {"queue": outgoing_queue},
             "chatbridge.recover_stuck": {"queue": outgoing_queue},
         },
@@ -534,4 +551,5 @@ def make_celery(broker_url: str, backend_url: str,
     app.chatbridge_send_media = app.tasks["chatbridge.send_media"]
     app.chatbridge_send_voice = app.tasks["chatbridge.send_voice"]
     app.chatbridge_send_reaction = app.tasks["chatbridge.send_reaction"]
+    app.chatbridge_send_sticker = app.tasks["chatbridge.send_sticker"]
     return app

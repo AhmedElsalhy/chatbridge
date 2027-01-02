@@ -176,7 +176,9 @@ class WhatsAppWAHA(ChannelAdapter):
         if not data.get("hasMedia") and not url:
             return None, MessageType.TEXT
         mime = (media.get("mimetype") or "").split(";")[0].strip().lower() or None
-        if data.get("type") == "sticker" or (mime or "").startswith("image/"):
+        if data.get("type") == "sticker":
+            mtype = MessageType.STICKER
+        elif (mime or "").startswith("image/"):
             mtype = MessageType.IMAGE
         elif (mime or "").startswith("video/"):
             mtype = MessageType.VIDEO
@@ -246,6 +248,29 @@ class WhatsAppWAHA(ChannelAdapter):
         result = self._post("/api/sendText", {
             "chatId": customer.external_id, "text": text,
             "session": self._session})
+        return _message_id(result)
+
+    def send_sticker(self, customer: Customer,
+                     file_path: str | Path | None = None,
+                     sticker_id: str | None = None) -> str:
+        """Send a WebP sticker file; return the message id.
+
+        WAHA does not convert formats: the file must already be
+        WebP, which is what WhatsApp stickers are."""
+        if file_path is None:
+            raise ValueError("WhatsApp stickers need a WebP file_path")
+        path = Path(file_path)
+        if not path.is_file():
+            raise FileNotFoundError(f"Sticker not found: {path}")
+        if path.suffix.lower() != ".webp":
+            raise ValueError(
+                "WhatsApp stickers must be WebP files; "
+                f"got {path.suffix or 'no extension'}")
+        result = self._post("/api/sendSticker", {
+            "chatId": customer.external_id, "session": self._session,
+            "file": {"mimetype": "image/webp", "filename": path.name,
+                     "data": base64.b64encode(
+                         path.read_bytes()).decode()}})
         return _message_id(result)
 
     def send_media(self, customer: Customer, file_path: str | Path,

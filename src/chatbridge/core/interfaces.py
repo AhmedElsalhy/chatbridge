@@ -51,6 +51,16 @@ class ChannelAdapter(ABC):
     def send_text(self, customer: Customer, text: str) -> str:
         """Send a text message. Returns the channel message id."""
 
+    def send_sticker(self, customer: Customer,
+                     file_path: str | Path | None = None,
+                     sticker_id: str | None = None) -> str:
+        """Send a sticker; returns the channel message id.
+
+        WhatsApp takes a WebP file; Messenger takes a sticker_id
+        from Meta's free sticker packs."""
+        raise NotImplementedError(
+            f"{type(self).__name__} does not support stickers")
+
     @abstractmethod
     def send_media(self, customer: Customer, file_path: str | Path,
                    caption: str | None = None) -> str:
