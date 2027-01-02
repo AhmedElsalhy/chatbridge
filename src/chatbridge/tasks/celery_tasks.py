@@ -84,6 +84,16 @@ class _ChatbridgeTask(Task):
         start = time.perf_counter()
         try:
             return super().__call__(*args, **kwargs)
+        except Exception as exc:
+            # A dropped database connection is transient: retry
+            # with backoff instead of failing the task outright.
+            # The pool discards the dead connection on checkout.
+            if type(exc).__name__ in ("OperationalError",
+                                      "InterfaceError"):
+                log.warning("%s hit a database error, retrying: %s",
+                            self.name, exc)
+                self.retry_later(exc)
+            raise
         finally:
             metrics = getattr(self.state, "metrics", None)
             if metrics is not None:

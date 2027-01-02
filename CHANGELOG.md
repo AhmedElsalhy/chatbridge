@@ -6,6 +6,13 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.2] - 2027-01-02
+
+### Fixed
+- A dropped database connection retries the task with backoff
+  instead of failing it; pooled connections recycle every
+  5 minutes so stale ones are replaced before they break.
+
 ## [0.3.1] - 2027-01-02
 
 ### Added
