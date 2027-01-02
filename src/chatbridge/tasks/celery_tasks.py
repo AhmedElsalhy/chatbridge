@@ -508,29 +508,28 @@ class RecoverStuckTask(_ChatbridgeTask):
 
     def _requeue(self, message, customer) -> None:
         """Queue the right send task for a recovered message."""
-        if True:
-            if (message.text or "").startswith("sticker:"):
-                self.app.tasks["chatbridge.send_sticker"].delay(
-                    message.channel.value, customer,
-                    None, message.text.split(":", 1)[1],
-                    message.external_id)
-            elif message.type.value == "audio" and message.media \
-                    and message.media.local_path:
-                import os
-                self.app.tasks["chatbridge.send_voice"].delay(
-                    message.channel.value, customer,
-                    message.media.local_path,
-                    os.path.basename(message.media.local_path),
-                    message.media.mime_type, message.external_id)
-            elif message.media and message.media.local_path:
-                self.app.tasks["chatbridge.send_media"].delay(
-                    message.channel.value, customer,
-                    message.media.local_path, message.text,
-                    message.external_id)
-            else:
-                self.app.tasks["chatbridge.send_text"].delay(
-                    message.channel.value, customer,
-                    message.text or "", message.external_id)
+        if (message.text or "").startswith("sticker:"):
+            self.app.tasks["chatbridge.send_sticker"].delay(
+                message.channel.value, customer,
+                None, message.text.split(":", 1)[1],
+                message.external_id)
+        elif message.type.value == "audio" and message.media \
+                and message.media.local_path:
+            import os
+            self.app.tasks["chatbridge.send_voice"].delay(
+                message.channel.value, customer,
+                message.media.local_path,
+                os.path.basename(message.media.local_path),
+                message.media.mime_type, message.external_id)
+        elif message.media and message.media.local_path:
+            self.app.tasks["chatbridge.send_media"].delay(
+                message.channel.value, customer,
+                message.media.local_path, message.text,
+                message.external_id)
+        else:
+            self.app.tasks["chatbridge.send_text"].delay(
+                message.channel.value, customer,
+                message.text or "", message.external_id)
 
 
 class DeliverEventTask(_ChatbridgeTask):

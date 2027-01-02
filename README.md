@@ -348,3 +348,18 @@ sending, hook execution, or service kills unless you stop
 services by hand during the run. Messages from one customer serialize on the
 per-customer lock by design; throughput scales across customers
 and workers.
+
+## Limitations
+
+- One WhatsApp number and one Messenger Page per ChatBridge
+  instance.
+- No message templates or tags: Messenger sends outside the
+  24-hour window fail permanently.
+- Sending is at-least-once: a timeout after the provider
+  accepted a message can duplicate it on retry or recovery.
+- No delivery/read receipts, message edit/delete, postback
+  buttons, or group chats.
+- Media lives on local disk; web and worker must share the
+  volume. Multi-machine workers need shared/object storage.
+- A Messenger message with several attachments stores the
+  first one.
