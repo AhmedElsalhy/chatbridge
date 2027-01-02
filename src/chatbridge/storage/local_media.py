@@ -12,10 +12,12 @@ class LocalMediaStore:
     """Implements the core MediaStore protocol."""
 
     def __init__(self, root: str | Path) -> None:
+        """Create the media root directory if needed."""
         self._root = Path(root)
         self._root.mkdir(parents=True, exist_ok=True)
 
     def save(self, filename: str, data: bytes) -> str:
+        """Store media bytes under a unique safe filename; return its path."""
         safe = re.sub(r"[^A-Za-z0-9._-]", "_", Path(filename).name) or "file"
         path = self._root / f"{uuid.uuid4().hex}_{safe}"
         path.write_bytes(data)

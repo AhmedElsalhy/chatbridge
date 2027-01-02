@@ -10,10 +10,12 @@ from fastapi.responses import PlainTextResponse
 
 
 def chatbridge_router(kit) -> APIRouter:
+    """Build a FastAPI router exposing both channel webhooks."""
     router = APIRouter()
 
     @router.post("/whatsapp")
     async def whatsapp_webhook(request: Request):
+        """Receive a WhatsApp webhook and store its messages."""
         body = await request.body()
         messages = kit.handle_webhook(
             "whatsapp", await request.json(), body,
@@ -22,6 +24,7 @@ def chatbridge_router(kit) -> APIRouter:
 
     @router.get("/messenger")
     async def messenger_verify(request: Request):
+        """Answer Meta's webhook verification challenge."""
         adapter = kit.channels.get("messenger")
         params = request.query_params
         if (params.get("hub.mode") == "subscribe" and adapter is not None
@@ -31,6 +34,7 @@ def chatbridge_router(kit) -> APIRouter:
 
     @router.post("/messenger")
     async def messenger_webhook(request: Request):
+        """Receive a Messenger webhook and store its messages."""
         body = await request.body()
         messages = kit.handle_webhook(
             "messenger", await request.json(), body,

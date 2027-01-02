@@ -50,12 +50,7 @@ pip install "chatbridge[celery,postgres,flask] @ git+https://github.com/AhmedEls
 # or [fastapi] instead of [flask]
 ```
 
-Updating an existing install needs a force reinstall while the version
-stays 0.1.0:
-
-```bash
-pip install --force-reinstall --no-deps "chatbridge @ git+https://github.com/AhmedElsalhy/chatbridge"
-```
+See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
 
 ## Usage
 

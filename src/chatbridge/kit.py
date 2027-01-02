@@ -31,6 +31,7 @@ from .voice import create_voice_attachment
 
 
 class ChatBridge:
+    """The configured entry point for receiving and sending messages."""
     def __init__(self, channels: dict[str, ChannelAdapter],
                  channel_configs: dict[str, dict],
                  database_url: str | None = None,
@@ -65,7 +66,7 @@ class ChatBridge:
                                   storage=self.storage,
                                   **(celery_options or {}))
 
-    # --- Read API: what an inbox UI needs, no raw SQL in routes. ---
+    # --- Read API ------------------------------------------------
 
     def list_conversations(self):
         """Every customer thread, newest activity first."""
@@ -80,10 +81,12 @@ class ChatBridge:
         return self.storage.get_customer(conversation_id)
 
     def on_message(self, hook: MessageHook) -> MessageHook:
+        """Register a callback for each newly stored incoming message."""
         return self.handler.on_message(hook)
 
     def handle_webhook(self, channel_name: str, payload: dict,
                        body: bytes = b"", signature: str | None = None):
+        """Process one channel webhook and return the stored messages."""
         return self.handler.handle_webhook(channel_name, payload, body,
                                            signature)
 

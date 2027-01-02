@@ -1,6 +1,9 @@
-"""WhatsApp through WAHA. Ported from the Omnichannel project, where this
-logic was live-tested: message.any events, LID-to-phone resolution via
-GET /api/{session}/lids/{lid}, notifyName sender names, HMAC webhooks."""
+"""WhatsApp channel adapter backed by WAHA.
+
+Receives message.any webhook events, verifies their HMAC signature,
+resolves sender names and phone numbers (including @lid chat ids),
+and sends text and media through the WAHA API.
+"""
 from __future__ import annotations
 
 import base64
@@ -23,11 +26,13 @@ _IGNORED_SUFFIXES = ("@g.us", "@newsletter", "@broadcast", "status@broadcast")
 
 
 class WhatsAppWAHA(ChannelAdapter):
+    """WhatsApp channel adapter using the WAHA API."""
     channel = Channel.WHATSAPP
 
     def __init__(self, base_url: str, session: str, api_key: str,
                  webhook_secret: str | None = None,
                  timeout: int = 30) -> None:
+        """Store the WAHA connection and webhook settings."""
         self._base = base_url.rstrip("/")
         self._session = session
         self._api_key = api_key
@@ -36,6 +41,7 @@ class WhatsAppWAHA(ChannelAdapter):
 
     # -- webhook ---------------------------------------------------------
     def verify_webhook(self, body: bytes, signature: str | None) -> bool:
+        """Check the WAHA HMAC-SHA512 webhook signature."""
         if not self._secret:
             return True
         if not signature:
@@ -45,6 +51,7 @@ class WhatsAppWAHA(ChannelAdapter):
         return hmac.compare_digest(expected, signature.strip().lower())
 
     def parse_webhook(self, payload: dict) -> list[Message]:
+        """Convert a WAHA message.any event into a normalized message."""
         if payload.get("event") != "message.any":
             return []
         data = payload.get("payload") or {}
@@ -78,6 +85,7 @@ class WhatsAppWAHA(ChannelAdapter):
 
     @staticmethod
     def _timestamp(data: dict) -> datetime:
+        """Convert a WAHA timestamp to UTC."""
         ts = data.get("timestamp")
         try:
             ts = float(ts)
@@ -89,6 +97,7 @@ class WhatsAppWAHA(ChannelAdapter):
 
     @staticmethod
     def _media(data: dict) -> tuple[Media | None, MessageType]:
+        """Extract attachment details and type from a WAHA event."""
         media = data.get("media") or {}
         url = media.get("url")
         if not data.get("hasMedia") and not url:
@@ -106,6 +115,7 @@ class WhatsAppWAHA(ChannelAdapter):
                      filename=media.get("filename")), mtype
 
     def _phone_from(self, chat_id: str) -> str | None:
+        """Resolve a customer's phone number from a WhatsApp chat id."""
         if chat_id.endswith(("@c.us", "@s.whatsapp.net")):
             return chat_id.rsplit("@", 1)[0]
         if chat_id.endswith("@lid"):
@@ -129,9 +139,11 @@ class WhatsAppWAHA(ChannelAdapter):
 
     # -- sending ---------------------------------------------------------
     def _headers(self) -> dict:
+        """Build the WAHA API authentication headers."""
         return {"X-Api-Key": self._api_key}
 
     def _post(self, path: str, payload: dict) -> dict:
+        """Post JSON to WAHA and return its JSON response."""
         resp = requests.post(f"{self._base}{path}",
                              headers={**self._headers(),
                                       "Content-Type": "application/json"},
@@ -143,6 +155,7 @@ class WhatsAppWAHA(ChannelAdapter):
         return resp.json() if resp.text.strip() else {}
 
     def send_text(self, customer: Customer, text: str) -> str:
+        """Send a text message and return the WhatsApp message id."""
         result = self._post("/api/sendText", {
             "chatId": customer.external_id, "text": text,
             "session": self._session})
@@ -150,6 +163,7 @@ class WhatsAppWAHA(ChannelAdapter):
 
     def send_media(self, customer: Customer, file_path: str | Path,
                    caption: str | None = None) -> str:
+        """Send an image, voice note, or file; return the message id."""
         path = Path(file_path)
         if not path.is_file():
             raise FileNotFoundError(f"Attachment not found: {path}")

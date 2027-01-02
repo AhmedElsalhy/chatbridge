@@ -15,20 +15,23 @@ MessageHook = Callable[[Message], None]
 
 
 class MessageHandler:
+    """Runs every channel webhook through the shared pipeline."""
     def __init__(self, adapters: dict[str, ChannelAdapter],
                  storage: Storage, media_store=None) -> None:
+        """Store the channel adapters, storage, and optional media store."""
         self._adapters = adapters
         self._storage = storage
         self._media_store = media_store
         self._hooks: list[MessageHook] = []
 
     def on_message(self, hook: MessageHook) -> MessageHook:
-        """Register project logic (auto-reply, classification, CRM...)."""
+        """Register a callback for each newly stored message."""
         self._hooks.append(hook)
         return hook
 
     def handle_webhook(self, channel_name: str, payload: dict,
                        body: bytes = b"", signature: str | None = None) -> list[Message]:
+        """Verify, parse, deduplicate, store, and announce webhook messages."""
         adapter = self._adapters[channel_name]
         if not adapter.verify_webhook(body, signature):
             log.warning("Rejected %s webhook: bad signature", channel_name)
@@ -47,8 +50,7 @@ class MessageHandler:
 
 
     def _download_media(self, message: Message) -> Message:
-        """Fetch incoming media to local disk so inboxes can serve it
-        after the channel's temporary URL expires."""
+        """Download incoming media before its temporary URL expires."""
         media = message.media
         if (self._media_store is None or media is None
                 or not media.url or media.local_path):

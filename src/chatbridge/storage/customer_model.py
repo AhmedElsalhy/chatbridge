@@ -19,6 +19,7 @@ class CustomerModel:
 
     @staticmethod
     def get_or_create(session: Session, customer: Customer) -> CustomerRow:
+        """Fetch a customer, creating it or filling missing identity fields."""
         row = session.scalar(select(CustomerRow).where(
             CustomerRow.channel == customer.channel.value,
             CustomerRow.external_id == customer.external_id))
@@ -30,8 +31,8 @@ class CustomerModel:
             session.add(row)
             session.flush()
         else:
-            # Backfill identity learned later (name/phone) — the bug
-            # that hid WhatsApp numbers in Omnichannel until fixed.
+            # Fill identity fields learned after the customer was
+            # first stored (a name or phone may arrive later).
             if not row.name and customer.name:
                 row.name = customer.name
             if not row.phone and customer.phone:
@@ -40,10 +41,12 @@ class CustomerModel:
 
     @staticmethod
     def get(session: Session, customer_id: int) -> CustomerRow | None:
+        """Fetch a customer row by id, or None."""
         return session.get(CustomerRow, customer_id)
 
     @staticmethod
     def to_contract(row: CustomerRow) -> Customer:
+        """Convert a customer row into a Customer contract."""
         return Customer(channel=Channel(row.channel),
                         external_id=row.external_id,
                         name=row.name, phone=row.phone)

@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 
 
 class CustomerRow(Base):
+    """One row of the chatbridge_customers table."""
     __tablename__ = "chatbridge_customers"
     __table_args__ = (UniqueConstraint("channel", "external_id"),)
 

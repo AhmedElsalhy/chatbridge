@@ -28,10 +28,12 @@ _ADAPTERS = {"whatsapp": WhatsAppWAHA, "messenger": MessengerMeta}
 
 
 def build_adapter(channel_name: str, config: dict) -> ChannelAdapter:
+    """Create a channel adapter from its plain config dict."""
     return _ADAPTERS[channel_name](**config)
 
 
 def _customer(data: dict) -> Customer:
+    """Rebuild a Customer contract from a task payload."""
     return Customer(Channel(data["channel"]), data["external_id"],
                     data.get("name"), data.get("phone"))
 
@@ -57,7 +59,7 @@ def make_celery(broker_url: str, backend_url: str,
     at-least-once delivery (acks_late + reject_on_worker_lost),
     prefetch 1 so a busy worker cannot hoard tasks, soft/hard time
     limits, and periodic child recycling. Every knob is a parameter
-    so a project can tune it without forking the package.
+    so callers can tune it through celery_options.
 
     Run the worker with:  celery -A your_module.celery_app worker
     Run the scheduler:    celery -A your_module.celery_app beat
@@ -90,6 +92,7 @@ def make_celery(broker_url: str, backend_url: str,
 
     def _send(task, channel_name, adapter_config, customer, external_id,
               send) -> str:
+        """Claim, send, and record the outcome of one queued message."""
         if storage is not None and external_id:
             if not storage.claim_outgoing(external_id):
                 log.info("Outgoing %s already claimed/sent; skipping",
@@ -112,6 +115,7 @@ def make_celery(broker_url: str, backend_url: str,
     def send_text(self, channel_name: str, adapter_config: dict,
                   customer: dict, text: str,
                   external_id: str | None = None) -> str:
+        """Celery task: send one queued text message."""
         return _send(self, channel_name, adapter_config, customer,
                      external_id,
                      lambda adapter, cust: adapter.send_text(cust, text))
@@ -122,6 +126,7 @@ def make_celery(broker_url: str, backend_url: str,
                    customer: dict, file_path: str,
                    caption: str | None = None,
                    external_id: str | None = None) -> str:
+        """Celery task: send one queued media message."""
         return _send(self, channel_name, adapter_config, customer,
                      external_id,
                      lambda adapter, cust: adapter.send_media(
@@ -129,6 +134,7 @@ def make_celery(broker_url: str, backend_url: str,
 
     @app.task(name="chatbridge.cleanup_media")
     def cleanup_media(media_root: str, retention_days: int) -> int:
+        """Celery task: delete media files past the retention period."""
         removed = LocalMediaStore(media_root).delete_older_than(retention_days)
         log.info("Media cleanup removed %s files", removed)
         return removed
@@ -139,6 +145,7 @@ def make_celery(broker_url: str, backend_url: str,
 
 
 def customer_payload(customer: Customer) -> dict:
+    """Convert a Customer contract into a serializable task payload."""
     data = asdict(customer)
     data["channel"] = customer.channel.value
     return data

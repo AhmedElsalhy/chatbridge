@@ -9,10 +9,12 @@ from flask import Blueprint, abort, jsonify, request
 
 
 def chatbridge_blueprint(kit) -> Blueprint:
+    """Build a Flask blueprint exposing both channel webhooks."""
     bp = Blueprint("chatbridge", __name__)
 
     @bp.post("/whatsapp")
     def whatsapp_webhook():
+        """Receive a WhatsApp webhook and store its messages."""
         signature = request.headers.get("X-Webhook-Hmac")
         body = request.get_data(cache=True)
         messages = kit.handle_webhook("whatsapp", request.get_json(force=True),
@@ -31,6 +33,7 @@ def chatbridge_blueprint(kit) -> Blueprint:
 
     @bp.post("/messenger")
     def messenger_webhook():
+        """Receive a Messenger webhook and store its messages."""
         signature = request.headers.get("X-Hub-Signature-256")
         body = request.get_data(cache=True)
         messages = kit.handle_webhook("messenger",

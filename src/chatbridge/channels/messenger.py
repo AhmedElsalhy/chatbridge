@@ -1,7 +1,9 @@
-"""Facebook Messenger through the Meta Graph API. Ported from Omnichannel,
-where this was live-tested: token in the Authorization header (never the
-URL), Meta error bodies logged, 24h-window failures surfaced, echo events
-ignored, participant-name fallback when the profile API is gated."""
+"""Facebook Messenger channel adapter backed by the Meta Graph API.
+
+Verifies webhook signatures, ignores echo events, resolves customer
+names, and sends text and media. The Page token travels in the
+Authorization header, never in a URL.
+"""
 from __future__ import annotations
 
 import hashlib
@@ -27,11 +29,13 @@ _ATTACHMENT_TYPES = {"image": MessageType.IMAGE, "video": MessageType.VIDEO,
 
 
 class MessengerMeta(ChannelAdapter):
+    """Messenger channel adapter using the Meta Graph API."""
     channel = Channel.MESSENGER
 
     def __init__(self, page_id: str, page_token: str,
                  app_secret: str | None = None, verify_token: str | None = None,
                  api_version: str = "v26.0", timeout: int = 30) -> None:
+        """Store the Page credentials and Graph API settings."""
         self._page_id = page_id
         self._token = page_token
         self._secret = app_secret
@@ -51,6 +55,7 @@ class MessengerMeta(ChannelAdapter):
         return hmac.compare_digest(expected, signature.strip())
 
     def parse_webhook(self, payload: dict) -> list[Message]:
+        """Convert a Messenger webhook payload into normalized messages."""
         messages: list[Message] = []
         for entry in payload.get("entry") or []:
             for item in entry.get("messaging") or []:
@@ -60,6 +65,7 @@ class MessengerMeta(ChannelAdapter):
         return messages
 
     def _parse_item(self, item: dict) -> Message | None:
+        """Convert one Messenger event into a message, or None to ignore it."""
         data = item.get("message") or {}
         psid = (item.get("sender") or {}).get("id")
         if not psid or not data.get("mid") or data.get("is_echo"):
@@ -75,6 +81,7 @@ class MessengerMeta(ChannelAdapter):
 
     @staticmethod
     def _timestamp(value) -> datetime:
+        """Convert a Messenger millisecond timestamp to UTC."""
         try:
             return datetime.fromtimestamp(float(value) / 1000, tz=timezone.utc)
         except (TypeError, ValueError, OverflowError, OSError):
@@ -82,6 +89,7 @@ class MessengerMeta(ChannelAdapter):
 
     @staticmethod
     def _attachment(data: dict) -> tuple[Media | None, MessageType]:
+        """Extract the first supported attachment from a Messenger event."""
         attachments = data.get("attachments") or []
         if not attachments:
             return None, MessageType.TEXT
@@ -95,9 +103,12 @@ class MessengerMeta(ChannelAdapter):
                      mime_type=mimetypes.guess_type(filename or "")[0]), mtype
 
     def _customer_name(self, psid: str) -> str | None:
-        """Profile API first; participant name as fallback, because the
-        profile fields are gated behind Advanced Access for ordinary
-        customers (the app admin's own name still resolves)."""
+        """Resolve a customer's name.
+
+        The profile API is tried first; when Meta gates those fields
+        behind Advanced Access, the conversation participant name is
+        used as a fallback.
+        """
         try:
             profile = self._request("GET", psid,
                                     params={"fields": "first_name,last_name"})
@@ -122,6 +133,7 @@ class MessengerMeta(ChannelAdapter):
 
     # -- sending ---------------------------------------------------------
     def _request(self, method: str, endpoint: str, **kwargs) -> dict:
+        """Call the Graph API and return its JSON response."""
         resp = requests.request(
             method, f"{self._api}/{endpoint.lstrip('/')}",
             headers={"Authorization": f"Bearer {self._token}"},
@@ -133,6 +145,7 @@ class MessengerMeta(ChannelAdapter):
         return resp.json() if resp.text.strip() else {}
 
     def send_text(self, customer: Customer, text: str) -> str:
+        """Send a text message and return the Messenger message id."""
         result = self._request("POST", f"{self._page_id}/messages", json={
             "recipient": {"id": customer.external_id},
             "message": {"text": text}, "messaging_type": "RESPONSE"})
@@ -140,6 +153,7 @@ class MessengerMeta(ChannelAdapter):
 
     def send_media(self, customer: Customer, file_path: str | Path,
                    caption: str | None = None) -> str:
+        """Upload and send a media file; return the Messenger message id."""
         path = Path(file_path)
         if not path.is_file() or path.stat().st_size == 0:
             raise FileNotFoundError(f"Attachment missing or empty: {path}")
@@ -163,6 +177,7 @@ class MessengerMeta(ChannelAdapter):
         return str(result.get("message_id") or "")
 
     def _upload(self, path: Path, atype: str, mime: str) -> str:
+        """Upload a reusable Messenger attachment and return its id."""
         with path.open("rb") as fh:
             resp = requests.post(
                 f"{self._api}/me/message_attachments",

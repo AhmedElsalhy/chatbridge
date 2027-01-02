@@ -1,8 +1,7 @@
 """Voice-note conversion: browser audio -> channel-compatible audio.
 
-WhatsApp voice notes require OGG/Opus; Messenger takes MP3. The rules
-are the same in every project, so they live in the package. Requires
-FFmpeg on PATH.
+WhatsApp voice notes require OGG/Opus; Messenger takes MP3.
+Requires FFmpeg on PATH.
 """
 from __future__ import annotations
 
@@ -22,12 +21,14 @@ class VoiceConversionError(Exception):
 
 @dataclass(frozen=True)
 class VoiceAttachment:
+    """Converted voice audio ready to store and send."""
     content: bytes
     filename: str
     mime_type: str
 
 
 def _ffmpeg_path() -> str:
+    """Locate the FFmpeg executable or raise VoiceConversionError."""
     path = shutil.which("ffmpeg")
     if not path:
         raise VoiceConversionError(
@@ -36,6 +37,7 @@ def _ffmpeg_path() -> str:
 
 
 def _run_ffmpeg(command: list[str], audio_data: bytes) -> bytes:
+    """Run FFmpeg over audio bytes and return its output."""
     try:
         result = subprocess.run(
             [_ffmpeg_path(), *command], input=audio_data,
@@ -53,6 +55,7 @@ def _run_ffmpeg(command: list[str], audio_data: bytes) -> bytes:
 
 
 def _decode_to_wav(audio_data: bytes) -> bytes:
+    """Decode recorded audio into WAV for conversion."""
     return _run_ffmpeg([
         "-hide_banner", "-loglevel", "error", "-i", "pipe:0",
         "-map", "0:a:0", "-map_metadata", "-1", "-vn",

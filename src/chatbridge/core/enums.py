@@ -9,16 +9,19 @@ from enum import Enum
 
 
 class Channel(str, Enum):
+    """Messaging channels supported by the package."""
     WHATSAPP = "whatsapp"
     MESSENGER = "messenger"
 
 
 class Direction(str, Enum):
+    """Whether a message was received or sent."""
     INCOMING = "incoming"
     OUTGOING = "outgoing"
 
 
 class MessageType(str, Enum):
+    """Kinds of message content the package understands."""
     TEXT = "text"
     IMAGE = "image"
     AUDIO = "audio"

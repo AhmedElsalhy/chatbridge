@@ -18,7 +18,7 @@ class ChannelAdapter(ABC):
     @abstractmethod
     def parse_webhook(self, payload: dict) -> list[Message]:
         """Normalize a webhook payload. Return [] for events to ignore
-        (statuses, self-messages, groups the project opted out of...)."""
+        (statuses, self-messages, unsupported event kinds...)."""
 
     @abstractmethod
     def verify_webhook(self, body: bytes, signature: str | None) -> bool:
@@ -42,7 +42,9 @@ class Storage(Protocol):
     def save_message(self, message: Message) -> bool:
         """Persist message + customer. False when it is a duplicate."""
 
-    def message_exists(self, channel: Channel, external_id: str) -> bool: ...
+    def message_exists(self, channel: Channel, external_id: str) -> bool:
+        """True when this channel message is already stored."""
+        ...
 
     def list_conversations(self) -> list[Conversation]:
         """Every customer thread, newest activity first."""

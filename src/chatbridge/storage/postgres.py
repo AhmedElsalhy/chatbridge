@@ -20,8 +20,7 @@ from .schemas.base import Base
 from .schemas.customer import CustomerRow
 from .schemas.message import MessageRow
 
-# Re-exported so older imports keep working; new code should import
-# rows from storage.schemas.customer / storage.schemas.message.
+# The table rows are also importable from this module.
 __all__ = ["PostgresStorage", "Base", "CustomerRow", "MessageRow"]
 
 
@@ -29,6 +28,7 @@ class PostgresStorage:
     """Implements the core Storage protocol."""
 
     def __init__(self, database_url: str, create_tables: bool = True) -> None:
+        """Connect to the database and create the package tables."""
         self._engine = create_engine(database_url, pool_pre_ping=True)
         self._sessions = sessionmaker(bind=self._engine,
                                       expire_on_commit=False)
@@ -37,7 +37,7 @@ class PostgresStorage:
             self._migrate()
 
     def _migrate(self) -> None:
-        """Add columns introduced after a project's first install."""
+        """Add any package columns missing from an existing table."""
         columns = {c["name"] for c in inspect(self._engine).get_columns(
             "chatbridge_messages")}
         if "status" not in columns:
@@ -49,6 +49,7 @@ class PostgresStorage:
     # --- Writing ---------------------------------------------------
 
     def message_exists(self, channel: Channel, external_id: str) -> bool:
+        """True when this channel message is already stored."""
         with self._sessions() as session:
             return MessageModel.exists(session, channel, external_id)
 
@@ -68,18 +69,19 @@ class PostgresStorage:
             return True
 
     def claim_outgoing(self, external_id: str) -> bool:
+        """Claim an outgoing message for one send attempt."""
         with self._sessions() as session:
             claimed = MessageModel.claim_outgoing(session, external_id)
             session.commit()
             return claimed
 
     def set_status(self, external_id: str, status: str) -> None:
+        """Record an outgoing message's delivery status."""
         with self._sessions() as session:
             MessageModel.set_status(session, external_id, status)
             session.commit()
 
-    # --- Reading: the queries every inbox needs, so projects never
-    # write raw SQL against the chatbridge_ tables. ----------------
+    # --- Reading -------------------------------------------------
 
     def list_conversations(self) -> list[Conversation]:
         """Every customer thread, newest activity first."""

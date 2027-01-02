@@ -20,6 +20,7 @@ class MessageModel:
     @staticmethod
     def exists(session: Session, channel: Channel,
                external_id: str) -> bool:
+        """True when this channel message is already stored."""
         found = session.scalar(select(MessageRow.id).where(
             MessageRow.channel == channel.value,
             MessageRow.external_id == external_id))
@@ -27,6 +28,7 @@ class MessageModel:
 
     @staticmethod
     def add(session: Session, message: Message, customer_id: int) -> None:
+        """Add a message row for an existing customer."""
         session.add(MessageRow(
             channel=message.channel.value,
             external_id=message.external_id, customer_id=customer_id,
@@ -51,6 +53,7 @@ class MessageModel:
 
     @staticmethod
     def set_status(session: Session, external_id: str, status: str) -> None:
+        """Update an outgoing message's delivery status."""
         session.execute(
             update(MessageRow)
             .where(MessageRow.external_id == external_id)
@@ -65,6 +68,7 @@ class MessageModel:
 
     @staticmethod
     def latest_preview(session: Session, customer_id: int) -> str | None:
+        """Return the text of a customer's most recent message."""
         return session.scalar(
             select(MessageRow.text)
             .where(MessageRow.customer_id == customer_id)
@@ -74,6 +78,7 @@ class MessageModel:
     @staticmethod
     def list_for_customer(session: Session,
                           customer_id: int) -> list[MessageRow]:
+        """Return a customer's message rows, oldest first."""
         return list(session.scalars(
             select(MessageRow)
             .where(MessageRow.customer_id == customer_id)
@@ -81,6 +86,7 @@ class MessageModel:
 
     @staticmethod
     def to_stored(row: MessageRow, customer: Customer) -> StoredMessage:
+        """Convert a message row into a StoredMessage contract."""
         return StoredMessage(
             id=row.id, status=row.status,
             message=Message(

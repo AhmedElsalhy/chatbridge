@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 
 
 class MessageRow(Base):
+    """One row of the chatbridge_messages table."""
     __tablename__ = "chatbridge_messages"
     __table_args__ = (UniqueConstraint("channel", "external_id"),)
 
