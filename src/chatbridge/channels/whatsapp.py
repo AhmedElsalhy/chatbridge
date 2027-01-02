@@ -16,6 +16,7 @@ from pathlib import Path
 
 import requests
 
+from ..core.errors import PermanentSendError
 from ..core.interfaces import ChannelAdapter
 from ..services.cache import TtlCache
 from ..core.contracts import Customer, Media, Message
@@ -178,6 +179,10 @@ class WhatsAppWAHA(ChannelAdapter):
         if not resp.ok:
             log.error("WAHA %s failed: %s %s", path, resp.status_code,
                       resp.text[:1000])
+            if 400 <= resp.status_code < 500 and resp.status_code not in (
+                    408, 429):
+                raise PermanentSendError(
+                    f"waha_{resp.status_code}", resp.text[:500])
         resp.raise_for_status()
         return resp.json() if resp.text.strip() else {}
 

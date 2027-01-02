@@ -162,3 +162,40 @@ def test_ttl_cache_expires_and_caches_none():
     assert cache.get("a") is None
     cache.set("b", "name")
     assert cache.get("b") == "name"
+
+
+def test_meta_permanent_errors_are_classified():
+    """Window/token/blocked Meta errors fail without retries."""
+    from chatbridge.channels.messenger import _raise_for_meta_error
+    from chatbridge.core.errors import PermanentSendError
+
+    class Resp:
+        ok = False
+        status_code = 400
+        text = "error"
+
+        def __init__(self, code, subcode=None):
+            self._code, self._subcode = code, subcode
+
+        def json(self):
+            return {"error": {"code": self._code,
+                              "error_subcode": self._subcode,
+                              "message": "detail"}}
+
+        def raise_for_status(self):
+            raise RuntimeError("transient")
+
+    for code, subcode, reason in (
+            (190, None, "token_expired"),
+            (10, 2018278, "outside_24h_window"),
+            (551, None, "customer_unavailable")):
+        try:
+            _raise_for_meta_error(Resp(code, subcode))
+            raise AssertionError("should have raised")
+        except PermanentSendError as exc:
+            assert exc.reason == reason
+    try:
+        _raise_for_meta_error(Resp(613))
+        raise AssertionError("should have raised")
+    except RuntimeError:
+        pass  # rate limit stays retryable

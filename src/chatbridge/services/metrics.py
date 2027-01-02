@@ -6,7 +6,8 @@ from __future__ import annotations
 
 _KEY = "chatbridge:metrics"
 _FIELDS = ("incoming_stored", "incoming_duplicate", "outgoing_sent",
-           "outgoing_failed", "dead_lettered", "recovered_stuck")
+           "outgoing_failed", "permanent_failed",
+    "token_expired", "dead_lettered", "recovered_stuck")
 
 
 class RedisMetrics:

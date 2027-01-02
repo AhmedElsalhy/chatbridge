@@ -17,6 +17,7 @@ from urllib.parse import unquote, urlparse
 
 import requests
 
+from ..core.errors import PermanentSendError
 from ..core.interfaces import ChannelAdapter
 from ..services.cache import TtlCache
 from ..core.contracts import Customer, Media, Message
@@ -27,6 +28,32 @@ log = logging.getLogger(__name__)
 MAX_MEDIA_SIZE = 20 * 1024 * 1024
 _ATTACHMENT_TYPES = {"image": MessageType.IMAGE, "video": MessageType.VIDEO,
                      "audio": MessageType.AUDIO, "file": MessageType.DOCUMENT}
+
+
+_PERMANENT_META_CODES = {
+    190: "token_expired",
+    551: "customer_unavailable",
+    100: "invalid_request",
+    200: "permission_denied",
+}
+
+
+def _raise_for_meta_error(resp) -> None:
+    """Raise PermanentSendError for Meta errors retrying cannot fix."""
+    if resp.ok:
+        return
+    try:
+        error = (resp.json() or {}).get("error") or {}
+    except ValueError:
+        error = {}
+    code = error.get("code")
+    subcode = error.get("error_subcode")
+    detail = error.get("message") or resp.text[:500]
+    if code == 10 and subcode == 2018278:
+        raise PermanentSendError("outside_24h_window", detail)
+    if code in _PERMANENT_META_CODES:
+        raise PermanentSendError(_PERMANENT_META_CODES[code], detail)
+    resp.raise_for_status()
 
 
 class MessengerMeta(ChannelAdapter):
@@ -160,7 +187,7 @@ class MessengerMeta(ChannelAdapter):
         if not resp.ok:
             log.error("Meta Graph %s %s failed: %s %s", method, endpoint,
                       resp.status_code, resp.text[:1000])
-        resp.raise_for_status()
+        _raise_for_meta_error(resp)
         return resp.json() if resp.text.strip() else {}
 
     def send_text(self, customer: Customer, text: str) -> str:
@@ -208,7 +235,7 @@ class MessengerMeta(ChannelAdapter):
         if not resp.ok:
             log.error("Meta attachment upload failed: %s %s",
                       resp.status_code, resp.text[:1000])
-        resp.raise_for_status()
+        _raise_for_meta_error(resp)
         attachment_id = resp.json().get("attachment_id")
         if not attachment_id:
             raise ValueError("Meta did not return an attachment ID")

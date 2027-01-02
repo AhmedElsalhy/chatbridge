@@ -30,6 +30,7 @@ from ..channels.messenger import MessengerMeta
 from ..channels.whatsapp import WhatsAppWAHA
 from ..core.contracts import Customer
 from ..core.enums import Channel
+from ..core.errors import PermanentSendError
 from ..core.interfaces import ChannelAdapter
 from ..storage.local_media import LocalMediaStore
 
@@ -165,6 +166,18 @@ class _SendTask(_ChatbridgeTask):
         try:
             result = send(build_adapter(channel_name, adapter_config),
                           _customer(customer))
+        except PermanentSendError as exc:
+            if storage is not None and external_id:
+                storage.set_status(external_id, "failed")
+            if self.state.metrics:
+                self.state.metrics.incr("outgoing_failed")
+                self.state.metrics.incr("permanent_failed")
+                if exc.reason == "token_expired":
+                    self.state.metrics.incr("token_expired")
+            log.error("Permanent send failure on %s (%s); "
+                      "not retrying", channel_name, exc)
+            self._dead_letter(exc)
+            return ""
         except Exception as exc:
             if storage is not None and external_id:
                 storage.set_status(external_id, "failed")
