@@ -20,6 +20,12 @@ class ChannelAdapter(ABC):
         """Normalize a webhook payload. Return [] for events to ignore
         (statuses, self-messages, unsupported event kinds...)."""
 
+    def is_relevant(self, payload: dict) -> bool:
+        """Cheap pre-queue check: False for events that can never
+        become messages (acks, group/status traffic, echoes), so
+        they never occupy the incoming queue or a worker."""
+        return True
+
     @abstractmethod
     def verify_webhook(self, body: bytes, signature: str | None) -> bool:
         """True when the webhook signature is valid (or not configured)."""

@@ -66,6 +66,10 @@ class MessageHandler:
             return False
         return True
 
+    def is_relevant(self, channel_name: str, payload: dict) -> bool:
+        """Ask the channel whether this event can become a message."""
+        return self._adapters[channel_name].is_relevant(payload)
+
     def handle_webhook(self, channel_name: str, payload: dict,
                        body: bytes = b"",
                        signature: str | None = None) -> list[Message]:

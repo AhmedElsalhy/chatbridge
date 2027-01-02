@@ -173,11 +173,14 @@ class ChatBridge:
                        body: bytes = b"", signature: str | None = None) -> bool:
         """Verify one channel webhook and queue it for processing.
 
-        Returns False when the signature is bad; otherwise the
-        payload is on the incoming queue and the worker parses,
-        deduplicates, stores, and announces its messages."""
+        Returns False when the signature is bad. Events that can
+        never become messages are accepted and dropped before
+        queueing; the rest go on the incoming queue and the worker
+        parses, deduplicates, stores, and announces them."""
         if not self.handler.verify_webhook(channel_name, body, signature):
             return False
+        if not self.handler.is_relevant(channel_name, payload):
+            return True
         self.celery.chatbridge_process_webhook.delay(channel_name, payload)
         return True
 

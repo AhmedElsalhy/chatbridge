@@ -162,3 +162,25 @@ def test_queues_have_separate_exchanges_and_routing_keys():
     assert incoming.routing_key == "chatbridge.incoming"
     assert outgoing.exchange.name == "chatbridge.outgoing"
     assert outgoing.routing_key == "chatbridge.outgoing"
+
+
+def test_irrelevant_events_never_reach_the_queue():
+    """Group/status/echo traffic is dropped before queueing."""
+    from chatbridge.channels.messenger import MessengerMeta
+    from chatbridge.channels.whatsapp import WhatsAppWAHA
+
+    wa = WhatsAppWAHA("http://waha", "default", "key", "secret")
+    group = {"event": "message.any",
+             "payload": {"id": "1", "from": "123@g.us", "fromMe": False}}
+    direct = {"event": "message.any",
+              "payload": {"id": "2", "from": "2010@c.us", "fromMe": False}}
+    assert wa.is_relevant(group) is False
+    assert wa.is_relevant(direct) is True
+    assert wa.is_relevant({"event": "message.ack", "payload": {}}) is False
+
+    fb = MessengerMeta("page", "token", "verify", "secret")
+    echo = {"entry": [{"messaging": [
+        {"message": {"mid": "m1", "is_echo": True}}]}]}
+    real = {"entry": [{"messaging": [{"message": {"mid": "m2"}}]}]}
+    assert fb.is_relevant(echo) is False
+    assert fb.is_relevant(real) is True

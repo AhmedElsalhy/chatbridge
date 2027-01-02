@@ -54,6 +54,15 @@ class MessengerMeta(ChannelAdapter):
                                         hashlib.sha256).hexdigest()
         return hmac.compare_digest(expected, signature.strip())
 
+    def is_relevant(self, payload: dict) -> bool:
+        """Only payloads holding a non-echo message can be stored."""
+        for entry in payload.get("entry") or []:
+            for item in entry.get("messaging") or []:
+                data = item.get("message") or {}
+                if data.get("mid") and not data.get("is_echo"):
+                    return True
+        return False
+
     def parse_webhook(self, payload: dict) -> list[Message]:
         """Convert a Messenger webhook payload into normalized messages."""
         messages: list[Message] = []

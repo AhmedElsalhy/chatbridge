@@ -50,6 +50,18 @@ class WhatsAppWAHA(ChannelAdapter):
                             hashlib.sha512).hexdigest()
         return hmac.compare_digest(expected, signature.strip().lower())
 
+    def is_relevant(self, payload: dict) -> bool:
+        """Only direct-chat message.any events can become messages."""
+        if payload.get("event") != "message.any":
+            return False
+        data = payload.get("payload") or {}
+        chat_id = data.get("to") if data.get("fromMe") else data.get("from")
+        if not chat_id or chat_id.endswith(_IGNORED_SUFFIXES):
+            return False
+        if data.get("fromMe") and data.get("from") == data.get("to"):
+            return False
+        return bool(data.get("id"))
+
     def parse_webhook(self, payload: dict) -> list[Message]:
         """Convert a WAHA message.any event into a normalized message."""
         if payload.get("event") != "message.any":

@@ -38,6 +38,9 @@ photos, files, and voice notes on both channels.
   queued through Celery with retries. The outgoing row's `status`
   (`pending -> sending -> sent/failed`) is claimed atomically before
   sending, so a redelivered task cannot send twice.
+- **Irrelevant events dropped early.** Each channel checks an event
+  before queueing, so group/status traffic and Messenger echoes never
+  occupy the incoming queue or a worker.
 - **Voice notes included.** Browser recordings are converted per
   channel: WhatsApp gets OGG/Opus, Messenger gets MP3 (FFmpeg on PATH).
 
