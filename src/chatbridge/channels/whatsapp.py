@@ -95,7 +95,7 @@ class WhatsAppWAHA(ChannelAdapter):
         """Attach an emoji to a message; None removes it."""
         self._post("/api/reaction", {
             "session": self._session, "messageId": message_external_id,
-            "reaction": emoji or ""})
+            "reaction": emoji or ""}, method="PUT")
 
     def media_headers(self) -> dict:
         """WAHA file URLs need the API key header."""
@@ -202,9 +202,10 @@ class WhatsAppWAHA(ChannelAdapter):
         """Build the WAHA API authentication headers."""
         return {"X-Api-Key": self._api_key}
 
-    def _post(self, path: str, payload: dict) -> dict:
-        """Post JSON to WAHA and return its JSON response."""
-        resp = requests.post(f"{self._base}{path}",
+    def _post(self, path: str, payload: dict,
+              method: str = "POST") -> dict:
+        """Send JSON to WAHA and return its JSON response."""
+        resp = requests.request(method, f"{self._base}{path}",
                              headers={**self._headers(),
                                       "Content-Type": "application/json"},
                              json=payload, timeout=self._timeout)
