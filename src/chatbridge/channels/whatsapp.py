@@ -27,6 +27,14 @@ log = logging.getLogger(__name__)
 _IGNORED_SUFFIXES = ("@g.us", "@newsletter", "@broadcast", "status@broadcast")
 
 
+def _message_id(result: dict) -> str:
+    """WAHA returns the id as a string or an object with _serialized."""
+    value = result.get("id")
+    if isinstance(value, dict):
+        return str(value.get("_serialized") or value.get("id") or "")
+    return str(value or "")
+
+
 class WhatsAppWAHA(ChannelAdapter):
     """WhatsApp channel adapter using the WAHA API."""
     channel = Channel.WHATSAPP
@@ -212,8 +220,8 @@ class WhatsAppWAHA(ChannelAdapter):
         if not resp.ok:
             log.error("WAHA %s failed: %s %s", path, resp.status_code,
                       resp.text[:1000])
-            if 400 <= resp.status_code < 500 and resp.status_code not in (
-                    408, 429):
+            if (400 <= resp.status_code < 500 and resp.status_code not in (
+                    408, 429)) or "Message id be in format" in resp.text:
                 raise PermanentSendError(
                     f"waha_{resp.status_code}", resp.text[:500])
         resp.raise_for_status()
@@ -224,7 +232,7 @@ class WhatsAppWAHA(ChannelAdapter):
         result = self._post("/api/sendText", {
             "chatId": customer.external_id, "text": text,
             "session": self._session})
-        return str(result.get("id") or "")
+        return _message_id(result)
 
     def send_media(self, customer: Customer, file_path: str | Path,
                    caption: str | None = None) -> str:
@@ -245,4 +253,4 @@ class WhatsAppWAHA(ChannelAdapter):
         if caption:
             payload["caption"] = caption
         result = self._post(endpoint, payload)
-        return str(result.get("id") or "")
+        return _message_id(result)
